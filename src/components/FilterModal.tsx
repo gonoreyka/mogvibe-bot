@@ -1,0 +1,403 @@
+import React, { useEffect, useState } from 'react';
+import { Lock, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import type { LookFor, SubscriptionTier, TopicKey, UserFilters } from '../types';
+import {
+  DRINKING_OPTIONS,
+  SMOKING_OPTIONS,
+  TOPICS,
+  ZODIAC_SIGNS,
+  canAccessFeature,
+} from '../lib/domain';
+import { playPixelSfx } from '../lib/pixelAudio';
+
+interface FilterModalProps {
+  open: boolean;
+  filters: UserFilters;
+  tier: SubscriptionTier;
+  onClose: () => void;
+  onApply: (next: UserFilters) => Promise<void>;
+  onOpenPaywall: () => void;
+}
+
+const DEFAULT_FILTERS: UserFilters = {
+  lookFor: 'all',
+  minAge: 18,
+  maxAge: 40,
+  cityOnly: false,
+  topic: 'all',
+  minHeight: 145,
+  maxHeight: 215,
+  minWeight: 40,
+  maxWeight: 130,
+  zodiac: '',
+  smoking: '',
+  drinking: '',
+  verifiedOnly: false,
+};
+
+export const FilterModal: React.FC<FilterModalProps> = ({
+  open,
+  filters,
+  tier,
+  onClose,
+  onApply,
+  onOpenPaywall,
+}) => {
+  const [draft, setDraft] = useState<UserFilters>(filters);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDraft(filters);
+  }, [filters, open]);
+
+  if (!open) return null;
+
+  const hasAdvanced = canAccessFeature(tier, 'advanced_filters');
+
+  const handleSave = async () => {
+    setSaving(true);
+    playPixelSfx('coin');
+    try {
+      await onApply(draft);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#090814]/75 backdrop-blur-sm sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="filter-dialog-title"
+    >
+      <div className="pixel-card anim-pixel-pop flex max-h-[90vh] w-full max-w-xl flex-col rounded-t-3xl bg-[#FFF8EE] text-[#1D1A33] dark:bg-[#1B1930] dark:text-[#F6F5FF] sm:rounded-3xl">
+        {/* Mobile grab handle */}
+        <div className="mx-auto mt-3 h-1.5 w-12 rounded-full bg-[#262144]/20 dark:bg-white/20 sm:hidden" />
+
+        {/* Header */}
+        <div className="flex items-center justify-between border-b-2 border-[#262144]/15 px-6 py-4 dark:border-[#3D3669]">
+          <div className="flex items-center gap-2.5">
+            <SlidersHorizontal className="h-4 w-4 text-[#FF3E6C]" />
+            <h2 id="filter-dialog-title" className="font-display text-lg font-bold">
+              Фильтры поиска
+            </h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                playPixelSfx('tap');
+                setDraft(DEFAULT_FILTERS);
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 font-pixel text-xs font-bold text-[#5A557A] transition-colors hover:bg-black/5 hover:text-[#1D1A33] dark:text-[#B4AFD6] dark:hover:bg-white/5 dark:hover:text-white"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Сбросить
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Закрыть фильтры"
+              className="pixel-btn flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#1D1A33] dark:bg-[#272446] dark:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable body */}
+        <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+          {/* Basic Filters */}
+          <section className="space-y-4">
+            <div className="font-pixel text-xs font-bold text-[#2CE8C6]">
+              Базовые параметры
+            </div>
+
+            {/* Gender */}
+            <div>
+              <label className="mb-2 block text-xs font-semibold">Кого показывать</label>
+              <div className="grid grid-cols-3 gap-1.5 rounded-2xl border-2 border-[#262144]/15 bg-[#FFF2DE] p-1 dark:border-[#3D3669] dark:bg-[#141226]">
+                {(
+                  [
+                    { id: 'f', label: 'Девушек' },
+                    { id: 'm', label: 'Парней' },
+                    { id: 'all', label: 'Всех' },
+                  ] as { id: LookFor; label: string }[]
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      playPixelSfx('tap');
+                      setDraft((d) => ({ ...d, lookFor: opt.id }));
+                    }}
+                    className={`min-h-[40px] rounded-xl px-3 font-pixel text-xs font-bold transition-colors whitespace-nowrap ${
+                      draft.lookFor === opt.id
+                        ? 'bg-[#FF3E6C] text-white shadow-[2px_2px_0px_#11101E]'
+                        : 'text-[#5A557A] hover:text-[#1D1A33] dark:text-[#B4AFD6] dark:hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Age range */}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="filter-min-age" className="mb-1.5 block text-xs font-semibold">
+                  Возраст от
+                </label>
+                <input
+                  id="filter-min-age"
+                  type="number"
+                  min={16}
+                  max={99}
+                  value={draft.minAge}
+                  onChange={(e) =>
+                    setDraft((d) => ({
+                      ...d,
+                      minAge: Math.max(16, Math.min(99, Number(e.target.value) || 18)),
+                    }))
+                  }
+                  className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                />
+              </div>
+              <div>
+                <label htmlFor="filter-max-age" className="mb-1.5 block text-xs font-semibold">
+                  Возраст до
+                </label>
+                <input
+                  id="filter-max-age"
+                  type="number"
+                  min={16}
+                  max={99}
+                  value={draft.maxAge}
+                  onChange={(e) =>
+                    setDraft((d) => ({
+                      ...d,
+                      maxAge: Math.max(16, Math.min(99, Number(e.target.value) || 40)),
+                    }))
+                  }
+                  className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                />
+              </div>
+            </div>
+
+            {/* Topic */}
+            <div>
+              <label htmlFor="filter-topic" className="mb-1.5 block text-xs font-semibold">
+                Тематическая комната
+              </label>
+              <select
+                id="filter-topic"
+                value={draft.topic}
+                onChange={(e) => setDraft((d) => ({ ...d, topic: e.target.value as TopicKey }))}
+                className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+              >
+                {TOPICS.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* City & Verified toggles */}
+            <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between">
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={draft.cityOnly}
+                  onChange={(e) => setDraft((d) => ({ ...d, cityOnly: e.target.checked }))}
+                  className="h-4 w-4 accent-[#FF3E6C]"
+                />
+                <span>Только мой город</span>
+              </label>
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={draft.verifiedOnly}
+                  onChange={(e) => setDraft((d) => ({ ...d, verifiedOnly: e.target.checked }))}
+                  className="h-4 w-4 accent-[#FF3E6C]"
+                />
+                <span>Только верифицированные</span>
+              </label>
+            </div>
+          </section>
+
+          <hr className="border-[#262144]/15 dark:border-[#3D3669]" />
+
+          {/* Extended Filters (Height, Weight, Zodiac, Smoking, Drinking) */}
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-pixel text-xs font-bold text-[#FFD147]">
+                Точные параметры (рост, вес, зодиак, привычки)
+              </span>
+              {!hasAdvanced && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenPaywall();
+                  }}
+                  className="inline-flex items-center gap-1 font-pixel text-xs font-bold text-[#FF3E6C] hover:underline whitespace-nowrap"
+                >
+                  <Lock className="h-3 w-3" />
+                  С тарифа Lite (99 ₽)
+                </button>
+              )}
+            </div>
+
+            {/* Height cm */}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="filter-min-height" className="mb-1.5 block text-xs font-semibold">
+                  Рост от (см)
+                </label>
+                <input
+                  id="filter-min-height"
+                  type="number"
+                  min={120}
+                  max={230}
+                  value={draft.minHeight}
+                  onChange={(e) =>
+                    setDraft((d) => ({ ...d, minHeight: Number(e.target.value) || 145 }))
+                  }
+                  className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                />
+              </div>
+              <div>
+                <label htmlFor="filter-max-height" className="mb-1.5 block text-xs font-semibold">
+                  Рост до (см)
+                </label>
+                <input
+                  id="filter-max-height"
+                  type="number"
+                  min={120}
+                  max={230}
+                  value={draft.maxHeight}
+                  onChange={(e) =>
+                    setDraft((d) => ({ ...d, maxHeight: Number(e.target.value) || 215 }))
+                  }
+                  className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                />
+              </div>
+            </div>
+
+            {/* Weight kg */}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="filter-min-weight" className="mb-1.5 block text-xs font-semibold">
+                  Вес от (кг)
+                </label>
+                <input
+                  id="filter-min-weight"
+                  type="number"
+                  min={35}
+                  max={180}
+                  value={draft.minWeight}
+                  onChange={(e) =>
+                    setDraft((d) => ({ ...d, minWeight: Number(e.target.value) || 40 }))
+                  }
+                  className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                />
+              </div>
+              <div>
+                <label htmlFor="filter-max-weight" className="mb-1.5 block text-xs font-semibold">
+                  Вес до (кг)
+                </label>
+                <input
+                  id="filter-max-weight"
+                  type="number"
+                  min={35}
+                  max={180}
+                  value={draft.maxWeight}
+                  onChange={(e) =>
+                    setDraft((d) => ({ ...d, maxWeight: Number(e.target.value) || 130 }))
+                  }
+                  className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                />
+              </div>
+            </div>
+
+            {/* Zodiac */}
+            <div>
+              <label htmlFor="filter-zodiac" className="mb-1.5 block text-xs font-semibold">
+                Знак зодиака
+              </label>
+              <select
+                id="filter-zodiac"
+                value={draft.zodiac}
+                onChange={(e) => setDraft((d) => ({ ...d, zodiac: e.target.value }))}
+                className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+              >
+                <option value="">Любой знак зодиака</option>
+                {ZODIAC_SIGNS.map((sign) => (
+                  <option key={sign} value={sign}>
+                    {sign}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Smoking & Drinking */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="filter-smoking" className="mb-1.5 block text-xs font-semibold">
+                  Курение
+                </label>
+                <select
+                  id="filter-smoking"
+                  value={draft.smoking}
+                  onChange={(e) => setDraft((d) => ({ ...d, smoking: e.target.value }))}
+                  className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                >
+                  <option value="">Не важно</option>
+                  {SMOKING_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="filter-drinking" className="mb-1.5 block text-xs font-semibold">
+                  Алкоголь
+                </label>
+                <select
+                  id="filter-drinking"
+                  value={draft.drinking}
+                  onChange={(e) => setDraft((d) => ({ ...d, drinking: e.target.value }))}
+                  className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                >
+                  <option value="">Не важно</option>
+                  {DRINKING_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* Footer CTA */}
+        <div className="border-t-2 border-[#262144]/15 px-6 py-4 dark:border-[#3D3669]">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleSave}
+            className="pixel-btn h-12 w-full rounded-xl bg-[#FF3E6C] px-6 font-pixel text-sm font-bold text-white disabled:opacity-60"
+          >
+            {saving ? 'Применяем...' : 'Применить фильтры'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

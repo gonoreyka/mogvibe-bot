@@ -1,0 +1,331 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Pixelify Sans', system-ui, sans-serif;
+    --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --pixel-ink: #1D1A33;
+    --pixel-shadow: rgba(29, 26, 51, 0.9);
+  }
+
+  .dark {
+    --pixel-ink: #2F2B52;
+    --pixel-shadow: rgba(6, 5, 14, 0.92);
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, .font-display, .font-pixel {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Crisp pixelated rendering for canvas, pixel sprites, and pixel portraits */
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Subtle pixel dot canvas background */
+.pixel-bg-pattern {
+  background-image: radial-gradient(rgba(167, 139, 250, 0.14) 1.5px, transparent 1.5px);
+  background-size: 20px 20px;
+}
+
+.dark .pixel-bg-pattern {
+  background-image: radial-gradient(rgba(167, 139, 250, 0.12) 1.5px, transparent 1.5px);
+  background-size: 20px 20px;
+}
+
+/* 2D Cartoon Pixel Card with bold outline and chunky arcade offset shadow */
+.pixel-card {
+  border: 2px solid #262144;
+  box-shadow: 4px 4px 0px #1B1733;
+}
+
+.dark .pixel-card {
+  border: 2px solid #352F5E;
+  box-shadow: 4px 4px 0px #080712;
+}
+
+/* Tactile 2D Cartoon Arcade Button */
+.pixel-btn {
+  border: 2px solid #1D1A33;
+  box-shadow: 3px 3px 0px #1D1A33;
+  transition: transform 90ms steps(2), box-shadow 90ms steps(2), background-color 140ms ease;
+}
+
+.dark .pixel-btn {
+  border: 2px solid #403870;
+  box-shadow: 3px 3px 0px #06050F;
+}
+
+.pixel-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0px #1D1A33;
+}
+
+.dark .pixel-btn:hover:not(:disabled) {
+  box-shadow: 4px 4px 0px #06050F;
+}
+
+.pixel-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0px #1D1A33;
+}
+
+.dark .pixel-btn:active:not(:disabled) {
+  box-shadow: 1px 1px 0px #06050F;
+}
+
+/* Unlockable Animated Pixel Profile Card Frames by Subscription Tier */
+.pixel-frame-classic {
+  border: 3px solid #2D2752;
+  box-shadow: 5px 5px 0px #0A0816;
+}
+
+.pixel-frame-mint {
+  border: 3px solid #2CE8C6;
+  box-shadow: 5px 5px 0px #0B3A35, 0 0 0 2px #0D0B1A;
+}
+
+.pixel-frame-holo {
+  border: 3px solid #FF3E6C;
+  box-shadow: 5px 5px 0px #3D1030, 0 0 0 2px #2CE8C6, 0 0 20px rgba(255, 62, 108, 0.28);
+}
+
+.pixel-frame-gold {
+  border: 3px solid #FFD147;
+  box-shadow: 5px 5px 0px #4B3606, 0 0 0 2px #FF9F1C, 0 0 22px rgba(255, 209, 71, 0.32);
+}
+
+/* iOS 26 Liquid Glass Floating Bottom Dock */
+.liquid-glass-dock {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(248, 245, 255, 0.56) 100%
+  );
+  backdrop-filter: blur(26px) saturate(210%);
+  -webkit-backdrop-filter: blur(26px) saturate(210%);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    0 14px 36px -6px rgba(20, 16, 48, 0.24),
+    0 4px 12px rgba(20, 16, 48, 0.1),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.dark .liquid-glass-dock {
+  background: linear-gradient(
+    180deg,
+    rgba(36, 33, 62, 0.68) 0%,
+    rgba(20, 18, 38, 0.56) 100%
+  );
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 18px 40px -6px rgba(3, 2, 12, 0.65),
+    0 4px 14px rgba(0, 0, 0, 0.35),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(167, 139, 250, 0.16);
+}
+
+/* Sliding Liquid Glass Lens inside the Dock */
+.liquid-glass-lens {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.85) 0%,
+    rgba(255, 255, 255, 0.45) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 4px 14px rgba(255, 62, 108, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 2px rgba(255, 62, 108, 0.12);
+}
+
+.dark .liquid-glass-lens {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 62, 108, 0.18) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  box-shadow:
+    0 4px 16px rgba(255, 62, 108, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -1px 2px rgba(44, 232, 198, 0.15);
+}
+
+/* =========================================================
+   2D PIXEL CARTOON STEPPED ANIMATIONS (compositor-only)
+   ========================================================= */
+
+@keyframes pixel-bob {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  50% {
+    transform: translateY(-4px) scaleY(1.03);
+  }
+}
+
+@keyframes pixel-squash {
+  0% {
+    transform: scale(0.88, 1.12);
+  }
+  35% {
+    transform: scale(1.08, 0.92);
+  }
+  70% {
+    transform: scale(0.97, 1.03);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+@keyframes pixel-heart-beat {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.16);
+  }
+}
+
+@keyframes pixel-wiggle {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-6deg);
+  }
+  75% {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes pixel-twinkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes pixel-float-slow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(10px, -6px, 0);
+  }
+}
+
+@keyframes pixel-border-holo {
+  0%, 100% {
+    border-color: #FF3E6C;
+  }
+  33% {
+    border-color: #A78BFA;
+  }
+  66% {
+    border-color: #2CE8C6;
+  }
+}
+
+@keyframes pixel-border-gold {
+  0%, 100% {
+    border-color: #FFD147;
+  }
+  50% {
+    border-color: #FF9F1C;
+  }
+}
+
+@keyframes pixel-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.86) translateY(8px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.03) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.anim-pixel-bob {
+  animation: pixel-bob 1.2s steps(4) infinite;
+}
+
+.anim-pixel-heart {
+  animation: pixel-heart-beat 0.9s steps(2) infinite;
+}
+
+.anim-pixel-wiggle {
+  animation: pixel-wiggle 0.45s steps(3);
+}
+
+.anim-pixel-squash {
+  animation: pixel-squash 260ms steps(4);
+}
+
+.anim-pixel-pop {
+  animation: pixel-pop-in 220ms steps(4) both;
+}
+
+.anim-pixel-twinkle {
+  animation: pixel-twinkle 2.2s steps(3) infinite;
+}
+
+.anim-pixel-cloud {
+  animation: pixel-float-slow 8s steps(8) infinite;
+}
+
+/* Smooth custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(167, 139, 250, 0.35);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 62, 108, 0.6);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

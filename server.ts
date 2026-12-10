@@ -1,0 +1,1904 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import express, { type Request, type Response } from 'express';
+import { createServer as createViteServer } from 'vite';
+import {
+  CARD_FRAMES,
+  ONE_TIME_PRODUCTS,
+  PIXEL_GIFTS,
+  SUBSCRIPTION_PLANS,
+  WHEEL_REWARDS,
+  canAccessFeature,
+  canUseTierItem,
+  generateBlindReply,
+  getDailyRoomMessagesLimit,
+  getDailyWheelSpinsLimit,
+  getEffectiveDailySwipeLimit,
+  getPlanPrice,
+  matchesFilters,
+} from './src/lib/domain';
+import type {
+  AnonRoomMessage,
+  BillingCycle,
+  BlindMode,
+  CardFrameId,
+  ChatMessage,
+  DrinkingHabit,
+  Gender,
+  GoalKey,
+  IncomingLikeItem,
+  LookFor,
+  MatchItem,
+  Profile,
+  SmokingHabit,
+  SubscriptionTier,
+  TopicKey,
+  UserFilters,
+} from './src/types';
+
+const PORT = Number(process.env.PORT || 3000);
+const DB_PATH = process.env.DB_PATH || path.join(process.cwd(), 'mogvibe.db');
+const BOT_TOKEN = process.env.BOT_TOKEN || '';
+
+const dbDir = path.dirname(DB_PATH);
+if (dbDir && dbDir !== '.') {
+  fs.mkdirSync(dbDir, { recursive: true });
+}
+
+const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA journal_mode=WAL;');
+db.exec('PRAGMA foreign_keys=ON;');
+
+function initDatabase(): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      user_id INTEGER PRIMARY KEY,
+      username TEXT,
+      name TEXT,
+      age INTEGER,
+      gender TEXT,
+      look_for TEXT,
+      goal TEXT,
+      city TEXT,
+      bio TEXT,
+      photo_id TEXT,
+      coins INTEGER DEFAULT 0,
+      is_active INTEGER DEFAULT 1,
+      boost_until TEXT,
+      last_seen TEXT DEFAULT CURRENT_TIMESTAMP,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS likes (
+      from_id INTEGER NOT NULL,
+      to_id INTEGER NOT NULL,
+      is_like INTEGER NOT NULL,
+      message TEXT,
+      is_superlike INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (from_id, to_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS matches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user1_id INTEGER NOT NULL,
+      user2_id INTEGER NOT NULL,
+      user1_shared INTEGER DEFAULT 0,
+      user2_shared INTEGER DEFAULT 0,
+      source TEXT DEFAULT 'swipe',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (user1_id, user2_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS active_chats (
+      user_id INTEGER PRIMARY KEY,
+      partner_id INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS reports (
+      from_id INTEGER NOT NULL,
+      to_id INTEGER NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (from_id, to_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS blind_queue (
+      user_id INTEGER PRIMARY KEY,
+      topic TEXT DEFAULT 'all',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS blind_sessions (
+      user1_id INTEGER NOT NULL,
+      user2_id INTEGER NOT NULL,
+      user1_reveal INTEGER DEFAULT 0,
+      user2_reveal INTEGER DEFAULT 0,
+      revealed INTEGER DEFAULT 0,
+      topic TEXT DEFAULT 'all',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (user1_id, user2_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      charge_id TEXT NOT NULL UNIQUE,
+      payload TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'XTR',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      event_name TEXT NOT NULL,
+      meta TEXT DEFAULT '',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS fsm_states (
+      key TEXT PRIMARY KEY,
+      state TEXT,
+      data TEXT DEFAULT '{}',
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id TEXT PRIMARY KEY,
+      room_key TEXT NOT NULL,
+      sender_id INTEGER NOT NULL,
+      text TEXT NOT NULL,
+      is_system INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS web_blind_sessions (
+      session_id TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      partner_id INTEGER NOT NULL,
+      topic TEXT NOT NULL DEFAULT 'all',
+      mode TEXT NOT NULL DEFAULT 'spark',
+      status TEXT NOT NULL DEFAULT 'chatting',
+      my_reveal INTEGER DEFAULT 0,
+      partner_reveal INTEGER DEFAULT 0,
+      vibe_score INTEGER DEFAULT 22,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS anon_room_messages (
+      id TEXT PRIMARY KEY,
+      topic TEXT NOT NULL,
+      sender_id INTEGER NOT NULL,
+      alias TEXT NOT NULL,
+      mask_hue TEXT NOT NULL DEFAULT '#2CE8C6',
+      text TEXT NOT NULL,
+      is_vip INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
+  const alterColumns = [
+    "ALTER TABLE users ADD COLUMN zodiac TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN height TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN body_type TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN habits TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN occupation TEXT DEFAULT ''",
+    'ALTER TABLE users ADD COLUMN is_verified INTEGER DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN is_blocked INTEGER DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN referred_by INTEGER',
+    'ALTER TABLE users ADD COLUMN bonus_swipes INTEGER DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN referral_count INTEGER DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN min_age INTEGER DEFAULT 18',
+    'ALTER TABLE users ADD COLUMN max_age INTEGER DEFAULT 40',
+    'ALTER TABLE users ADD COLUMN city_only INTEGER DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN streak_days INTEGER DEFAULT 1',
+    "ALTER TABLE users ADD COLUMN last_active_date TEXT DEFAULT ''",
+    // Extended v2 columns shared with bot & mini-app
+    'ALTER TABLE users ADD COLUMN height_cm INTEGER DEFAULT 174',
+    'ALTER TABLE users ADD COLUMN weight_kg INTEGER DEFAULT 66',
+    "ALTER TABLE users ADD COLUMN smoking TEXT DEFAULT 'Не курю'",
+    "ALTER TABLE users ADD COLUMN drinking TEXT DEFAULT 'По праздникам'",
+    "ALTER TABLE users ADD COLUMN topic TEXT DEFAULT 'romance'",
+    "ALTER TABLE users ADD COLUMN interests_json TEXT DEFAULT '[]'",
+    "ALTER TABLE users ADD COLUMN photos_json TEXT DEFAULT '[]'",
+    "ALTER TABLE users ADD COLUMN accent_hue TEXT DEFAULT '#FF3B5C'",
+    'ALTER TABLE users ADD COLUMN distance_km INTEGER DEFAULT 4',
+    'ALTER TABLE users ADD COLUMN is_online INTEGER DEFAULT 1',
+    'ALTER TABLE users ADD COLUMN is_incognito INTEGER DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN likes_count INTEGER DEFAULT 0',
+    "ALTER TABLE users ADD COLUMN subscription_tier TEXT DEFAULT 'free'",
+    'ALTER TABLE users ADD COLUMN subscription_until TEXT',
+    'ALTER TABLE users ADD COLUMN superlikes_left INTEGER DEFAULT 1',
+    'ALTER TABLE users ADD COLUMN boosts_left INTEGER DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN rewinds_left INTEGER DEFAULT 1',
+    'ALTER TABLE users ADD COLUMN likes_unlocked INTEGER DEFAULT 0',
+    "ALTER TABLE users ADD COLUMN filter_topic TEXT DEFAULT 'all'",
+    'ALTER TABLE users ADD COLUMN filter_min_height INTEGER DEFAULT 145',
+    'ALTER TABLE users ADD COLUMN filter_max_height INTEGER DEFAULT 215',
+    'ALTER TABLE users ADD COLUMN filter_min_weight INTEGER DEFAULT 40',
+    'ALTER TABLE users ADD COLUMN filter_max_weight INTEGER DEFAULT 130',
+    "ALTER TABLE users ADD COLUMN filter_zodiac TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN filter_smoking TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN filter_drinking TEXT DEFAULT ''",
+    'ALTER TABLE users ADD COLUMN filter_verified_only INTEGER DEFAULT 0',
+    "ALTER TABLE users ADD COLUMN mood_status TEXT DEFAULT 'Ищу кофе и прогулку'",
+    "ALTER TABLE users ADD COLUMN card_frame TEXT DEFAULT 'classic'",
+    'ALTER TABLE users ADD COLUMN wheel_spins_today INTEGER DEFAULT 0',
+    "ALTER TABLE users ADD COLUMN wheel_spin_date TEXT DEFAULT ''",
+    'ALTER TABLE users ADD COLUMN room_msgs_today INTEGER DEFAULT 0',
+    "ALTER TABLE users ADD COLUMN room_msg_date TEXT DEFAULT ''",
+    'ALTER TABLE likes ADD COLUMN is_superlike INTEGER DEFAULT 0',
+    "ALTER TABLE matches ADD COLUMN source TEXT DEFAULT 'swipe'",
+    "ALTER TABLE chat_messages ADD COLUMN gift_id TEXT DEFAULT ''",
+    "ALTER TABLE web_blind_sessions ADD COLUMN mode TEXT DEFAULT 'spark'",
+  ];
+
+  for (const sql of alterColumns) {
+    try {
+      db.exec(sql);
+    } catch {
+      // Column already exists
+    }
+  }
+}
+
+interface SeedProfileRow {
+  userId: number;
+  username: string;
+  name: string;
+  age: number;
+  gender: Gender;
+  lookFor: LookFor;
+  goal: GoalKey;
+  topic: Exclude<TopicKey, 'all'>;
+  city: string;
+  distanceKm: number;
+  bio: string;
+  photos: string[];
+  accentHue: string;
+  zodiac: string;
+  heightCm: number;
+  weightKg: number;
+  bodyType: string;
+  smoking: SmokingHabit;
+  drinking: DrinkingHabit;
+  occupation: string;
+  interests: string[];
+  isVerified: boolean;
+  isOnline: boolean;
+  likesCount: number;
+  subscriptionTier: SubscriptionTier;
+}
+
+const SEED_PROFILES: SeedProfileRow[] = [
+  {
+    userId: 1001,
+    username: 'alina_twilight',
+    name: 'Алина',
+    age: 24,
+    gender: 'f',
+    lookFor: 'all',
+    goal: 'love',
+    topic: 'night_vibe',
+    city: 'Москва',
+    distanceKm: 2,
+    bio: 'Арт-директор, обожаю веранды на крышах, джаз на виниле и спонтанные ночные поездки за вкусным раменом.',
+    photos: ['/src/assets/images/pixel_alina_romance_1796817762123.jpg'],
+    accentHue: '#FF3E6C',
+    zodiac: 'Скорпион',
+    heightCm: 169,
+    weightKg: 54,
+    bodyType: 'Стройное',
+    smoking: 'Не курю',
+    drinking: 'По праздникам',
+    occupation: 'Арт-директор в дизайн-студии',
+    interests: ['Джаз', 'Ночной город', 'Авторское кино', 'Кофе'],
+    isVerified: true,
+    isOnline: true,
+    likesCount: 412,
+    subscriptionTier: 'premium',
+  },
+  {
+    userId: 1002,
+    username: 'sofia_atelier',
+    name: 'София',
+    age: 22,
+    gender: 'f',
+    lookFor: 'all',
+    goal: 'love',
+    topic: 'creative',
+    city: 'Москва',
+    distanceKm: 5,
+    bio: 'Пишу маслом, собираю керамику ручной работы и варю лучший фильтр-кофе на районе. Ищу того, с кем тепло молчать.',
+    photos: ['/src/assets/images/pixel_sofia_gamer_1796817824747.jpg'],
+    accentHue: '#A78BFA',
+    zodiac: 'Рыбы',
+    heightCm: 165,
+    weightKg: 52,
+    bodyType: 'Стройное',
+    smoking: 'Не курю',
+    drinking: 'Не пью',
+    occupation: 'Художница и иллюстратор',
+    interests: ['Живопись', 'Спешелти кофе', 'Выставки', 'Винил'],
+    isVerified: true,
+    isOnline: true,
+    likesCount: 238,
+    subscriptionTier: 'plus',
+  },
+  {
+    userId: 1003,
+    username: 'maxim_arch',
+    name: 'Максим',
+    age: 27,
+    gender: 'm',
+    lookFor: 'all',
+    goal: 'love',
+    topic: 'tech',
+    city: 'Москва',
+    distanceKm: 4,
+    bio: 'Строю AI-продукт, по выходным гуляю по старому центру с плёночной камерой. Ценю чувство юмора и лёгкость.',
+    photos: ['/src/assets/images/pixel_maxim_city_1796817837404.jpg'],
+    accentHue: '#2CE8C6',
+    zodiac: 'Весы',
+    heightCm: 184,
+    weightKg: 79,
+    bodyType: 'Спортивное',
+    smoking: 'Не курю',
+    drinking: 'По праздникам',
+    occupation: 'Основатель IT-стартапа',
+    interests: ['Стартапы', 'Плёночное фото', 'Архитектура', 'Теннис'],
+    isVerified: true,
+    isOnline: true,
+    likesCount: 318,
+    subscriptionTier: 'plus',
+  },
+  {
+    userId: 1004,
+    username: 'kira_vinyl',
+    name: 'Кира',
+    age: 25,
+    gender: 'f',
+    lookFor: 'all',
+    goal: 'any',
+    topic: 'cinema_games',
+    city: 'Санкт-Петербург',
+    distanceKm: 8,
+    bio: 'Коллекционирую винил 70-х, знаю наизусть фильмы А24 и обыграю тебя в Mario Kart. Если зайдёт переписка — зови на кофе.',
+    photos: ['/src/assets/images/pixel_kira_music_1796817792241.jpg'],
+    accentHue: '#FF3E6C',
+    zodiac: 'Водолей',
+    heightCm: 168,
+    weightKg: 56,
+    bodyType: 'Обычное',
+    smoking: 'Иногда',
+    drinking: 'Иногда',
+    occupation: 'Музыкальный редактор',
+    interests: ['Винил', 'Кино A24', 'Инди-игры', 'Концерты'],
+    isVerified: true,
+    isOnline: false,
+    likesCount: 742,
+    subscriptionTier: 'premium',
+  },
+  {
+    userId: 1005,
+    username: 'artem_run',
+    name: 'Артём',
+    age: 26,
+    gender: 'm',
+    lookFor: 'all',
+    goal: 'love',
+    topic: 'sport',
+    city: 'Москва',
+    distanceKm: 3,
+    bio: 'Готовлюсь к полумарафону, обожаю утренние набережные, горы и вкусные завтраки. Заряжаю спокойной энергией.',
+    photos: ['/src/assets/images/pixel_artem_sport_1796817764852.jpg'],
+    accentHue: '#2CE8C6',
+    zodiac: 'Овен',
+    heightCm: 186,
+    weightKg: 82,
+    bodyType: 'Атлетичное',
+    smoking: 'Не курю',
+    drinking: 'Не пью',
+    occupation: 'Продакт-менеджер',
+    interests: ['Бег', 'Трейлраннинг', 'Завтраки', 'Серфинг'],
+    isVerified: true,
+    isOnline: true,
+    likesCount: 164,
+    subscriptionTier: 'lite',
+  },
+  {
+    userId: 1006,
+    username: 'dmitry_peaks',
+    name: 'Дмитрий',
+    age: 29,
+    gender: 'm',
+    lookFor: 'all',
+    goal: 'love',
+    topic: 'travel',
+    city: 'Сочи',
+    distanceKm: 12,
+    bio: 'Побывал в 34 странах, но до сих пор влюбляюсь в закаты в горах. Ищу напарницу для красивой жизни и общих маршрутов.',
+    photos: ['/src/assets/images/pixel_dmitry_travel_1796817818407.jpg'],
+    accentHue: '#FFD147',
+    zodiac: 'Стрелец',
+    heightCm: 182,
+    weightKg: 78,
+    bodyType: 'Спортивное',
+    smoking: 'Не курю',
+    drinking: 'По праздникам',
+    occupation: 'Тревел-фотограф и продюсер',
+    interests: ['Горы', 'Путешествия', 'Кемпинг', 'Виноделие'],
+    isVerified: true,
+    isOnline: true,
+    likesCount: 1580,
+    subscriptionTier: 'premium',
+  },
+  {
+    userId: 1007,
+    username: 'valeria_glow',
+    name: 'Валерия',
+    age: 23,
+    gender: 'f',
+    lookFor: 'all',
+    goal: 'tonight',
+    topic: 'romance',
+    city: 'Москва',
+    distanceKm: 6,
+    bio: 'Учусь в магистратуре по психологии, обожаю вечерние прогулки по Патрикам, балет и честные разговоры без масок.',
+    photos: [],
+    accentHue: '#F43F5E',
+    zodiac: 'Лев',
+    heightCm: 173,
+    weightKg: 58,
+    bodyType: 'Стройное',
+    smoking: 'Вейп',
+    drinking: 'Иногда',
+    occupation: 'Психолог-консультант',
+    interests: ['Психология', 'Театр', 'Свидания', 'Парфюмерия'],
+    isVerified: true,
+    isOnline: true,
+    likesCount: 92,
+    subscriptionTier: 'lite',
+  },
+  {
+    userId: 1008,
+    username: 'polina_frame',
+    name: 'Полина',
+    age: 26,
+    gender: 'f',
+    lookFor: 'all',
+    goal: 'friends',
+    topic: 'tech',
+    city: 'Казань',
+    distanceKm: 9,
+    bio: 'Фронтенд-инженер днём, диджей по пятницам. Люблю минимализм, электронную музыку и людей с горящими глазами.',
+    photos: [],
+    accentHue: '#38BDF8',
+    zodiac: 'Близнецы',
+    heightCm: 167,
+    weightKg: 54,
+    bodyType: 'Стройное',
+    smoking: 'Не курю',
+    drinking: 'По праздникам',
+    occupation: 'Senior Frontend Developer',
+    interests: ['Электроника', 'Дизайн', 'Хакатоны', 'Матча'],
+    isVerified: false,
+    isOnline: true,
+    likesCount: 64,
+    subscriptionTier: 'free',
+  },
+  {
+    userId: 1009,
+    username: 'nikita_noir',
+    name: 'Никита',
+    age: 28,
+    gender: 'm',
+    lookFor: 'all',
+    goal: 'tonight',
+    topic: 'night_vibe',
+    city: 'Санкт-Петербург',
+    distanceKm: 7,
+    bio: 'Знаю все секретные коктейльные бары Питера и лучшие точки для рассвета на крышах. Пиши, если не спится.',
+    photos: [],
+    accentHue: '#E5B869',
+    zodiac: 'Козерог',
+    heightCm: 180,
+    weightKg: 75,
+    bodyType: 'Обычное',
+    smoking: 'Курю',
+    drinking: 'Иногда',
+    occupation: 'Бренд-менеджер',
+    interests: ['Коктейли', 'Ночной Питер', 'Джаз', 'Авто'],
+    isVerified: true,
+    isOnline: false,
+    likesCount: 118,
+    subscriptionTier: 'plus',
+  },
+  {
+    userId: 1010,
+    username: 'daria_peak',
+    name: 'Дарья',
+    age: 25,
+    gender: 'f',
+    lookFor: 'all',
+    goal: 'love',
+    topic: 'sport',
+    city: 'Москва',
+    distanceKm: 4,
+    bio: 'Тренер по пилатесу и нутрициолог. Верю, что лучшие отношения начинаются с дружбы, смеха и вкусного завтрака.',
+    photos: [],
+    accentHue: '#10B981',
+    zodiac: 'Телец',
+    heightCm: 171,
+    weightKg: 57,
+    bodyType: 'Спортивное',
+    smoking: 'Не курю',
+    drinking: 'Не пью',
+    occupation: 'Тренер по пилатесу',
+    interests: ['Пилатес', 'ЗОЖ', 'Собаки', 'Путешествия'],
+    isVerified: true,
+    isOnline: true,
+    likesCount: 289,
+    subscriptionTier: 'plus',
+  },
+];
+
+function seedDatabaseIfNeeded(): void {
+  const meExists = db.prepare('SELECT 1 FROM users WHERE user_id = 1').get();
+  if (!meExists) {
+    db.prepare(
+      `INSERT INTO users (
+        user_id, username, name, age, gender, look_for, goal, city, bio, photo_id,
+        zodiac, height, body_type, habits, occupation, is_verified, is_active,
+        height_cm, weight_kg, smoking, drinking, topic, interests_json, photos_json,
+        accent_hue, distance_km, is_online, likes_count, subscription_tier,
+        streak_days, bonus_swipes, referral_count, superlikes_left, boosts_left, rewinds_left,
+        min_age, max_age, city_only, filter_topic, filter_min_height, filter_max_height,
+        filter_min_weight, filter_max_weight
+      ) VALUES (
+        1, 'alex_mogvibe', 'Алекс', 25, 'm', 'all', 'love', 'Москва',
+        'Ценю живые эмоции, хорошие кофейни, вечернее кино и искренность с первой минуты.',
+        '/src/assets/images/pixel_maxim_city_1796817837404.jpg',
+        'Лев', '180 см', 'Спортивное', 'Не курю · По праздникам', 'Дизайнер продуктов',
+        1, 1, 180, 76, 'Не курю', 'По праздникам', 'romance',
+        ?, ?, '#FF3E6C', 0, 1, 42, 'free', 4, 10, 1, 2, 0, 1,
+        18, 40, 0, 'all', 145, 215, 40, 130
+      )`
+    ).run(
+      JSON.stringify(['Кофе', 'Кино', 'Путешествия', 'Дизайн']),
+      JSON.stringify(['/src/assets/images/pixel_maxim_city_1796817837404.jpg'])
+    );
+  }
+
+  for (const p of SEED_PROFILES) {
+    const goalSafe: GoalKey =
+      p.goal === 'love' || p.goal === 'tonight' || p.goal === 'friends' || p.goal === 'any'
+        ? p.goal
+        : 'love';
+    const frameByTier: CardFrameId =
+      p.subscriptionTier === 'premium'
+        ? 'gold'
+        : p.subscriptionTier === 'plus'
+          ? 'holo'
+          : p.subscriptionTier === 'lite'
+            ? 'mint'
+            : 'classic';
+    db.prepare(
+      `INSERT OR IGNORE INTO users (
+        user_id, username, name, age, gender, look_for, goal, city, bio, photo_id,
+        zodiac, height, body_type, habits, occupation, is_verified, is_active,
+        height_cm, weight_kg, smoking, drinking, topic, interests_json, photos_json,
+        accent_hue, distance_km, is_online, likes_count, subscription_tier, card_frame
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      p.userId,
+      p.username,
+      p.name,
+      p.age,
+      p.gender,
+      p.lookFor,
+      goalSafe,
+      p.city,
+      p.bio,
+      p.photos[0] || '',
+      p.zodiac,
+      `${p.heightCm} см`,
+      p.bodyType,
+      `${p.smoking} · ${p.drinking}`,
+      p.occupation,
+      p.isVerified ? 1 : 0,
+      p.heightCm,
+      p.weightKg,
+      p.smoking,
+      p.drinking,
+      p.topic,
+      JSON.stringify(p.interests),
+      JSON.stringify(p.photos),
+      p.accentHue,
+      p.distanceKm,
+      p.isOnline ? 1 : 0,
+      p.likesCount,
+      p.subscriptionTier,
+      frameByTier
+    );
+  }
+
+  // Ensure existing seeded users also pick up the new 2D pixel portraits smoothly
+  const photoUpdates: [number, string][] = [
+    [1, '/src/assets/images/pixel_maxim_city_1796817837404.jpg'],
+    [1001, '/src/assets/images/pixel_alina_romance_1796817762123.jpg'],
+    [1002, '/src/assets/images/pixel_sofia_gamer_1796817824747.jpg'],
+    [1003, '/src/assets/images/pixel_maxim_city_1796817837404.jpg'],
+    [1004, '/src/assets/images/pixel_kira_music_1796817792241.jpg'],
+    [1005, '/src/assets/images/pixel_artem_sport_1796817764852.jpg'],
+    [1006, '/src/assets/images/pixel_dmitry_travel_1796817818407.jpg'],
+  ];
+  for (const [uid, photo] of photoUpdates) {
+    db.prepare('UPDATE users SET photo_id = ?, photos_json = ? WHERE user_id = ?').run(
+      photo,
+      JSON.stringify([photo]),
+      uid
+    );
+  }
+
+  // Seed 3 incoming likes to user 1 so "Кто лайкнул" has immediate value
+  const existingLikes = db
+    .prepare('SELECT COUNT(*) AS c FROM likes WHERE to_id = 1 AND is_like = 1')
+    .get() as { c: number };
+  if (existingLikes.c === 0) {
+    db.prepare(
+      'INSERT OR IGNORE INTO likes (from_id, to_id, is_like, message, is_superlike) VALUES (?, 1, 1, ?, ?)'
+    ).run(1002, 'Очень тёплая анкета! Любишь фильтр-кофе?', 1);
+    db.prepare(
+      'INSERT OR IGNORE INTO likes (from_id, to_id, is_like, message, is_superlike) VALUES (?, 1, 1, ?, ?)'
+    ).run(1004, 'Классный вкус, совпали бы по плейлисту!', 0);
+    db.prepare(
+      'INSERT OR IGNORE INTO likes (from_id, to_id, is_like, message, is_superlike) VALUES (?, 1, 1, ?, ?)'
+    ).run(1007, null, 0);
+  }
+
+  // Seed 1 initial match
+  const existingMatches = db
+    .prepare('SELECT COUNT(*) AS c FROM matches WHERE user1_id = 1 OR user2_id = 1')
+    .get() as { c: number };
+  if (existingMatches.c === 0) {
+    db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (1, 1010, 1)').run();
+    db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (1010, 1, 1)').run();
+    db.prepare(
+      "INSERT OR IGNORE INTO matches (user1_id, user2_id, source) VALUES (1, 1010, 'swipe')"
+    ).run();
+    db.prepare(
+      'INSERT OR IGNORE INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)'
+    ).run('seed_msg_1', 'match:1:1010', 1010, 'Привет! Классный вайб в анкете — как проходит твоя неделя?');
+  }
+
+  // Seed lively Anonymous Group Rooms
+  const roomCount = (db.prepare('SELECT COUNT(*) AS c FROM anon_room_messages').get() as { c: number }).c;
+  if (roomCount === 0) {
+    const seedRooms: [string, string, number, string, string, string, number][] = [
+      ['rm_nv_1', 'night_vibe', 1001, 'Лунный Пиксель #42', '#FF3E6C', 'Кто не спит? Запускаем плейлист для ночной прогулки по центру!', 1],
+      ['rm_nv_2', 'night_vibe', 1009, 'Неон Коктейль #17', '#FFD147', 'Только вышел с крыши — воздух нереальный. Жду компанию на рамен!', 0],
+      ['rm_cg_1', 'cinema_games', 1004, 'Ретро Картридж #88', '#A78BFA', 'Спор века: Celeste или Stardew Valley для идеального вечера вдвоём?', 1],
+      ['rm_cg_2', 'cinema_games', 1003, 'Аркадный Кот #09', '#2CE8C6', 'Я за кооп в It Takes Two и пиццу — проверено, сближает сильнее свидания!', 0],
+      ['rm_ro_1', 'romance', 1002, 'Тёплый Эспрессо #31', '#FF7AA2', 'Самое уютное свидание — вдвоём выбирать пластинки и пить фильтр под дождём.', 0],
+      ['rm_ro_2', 'romance', 1007, 'Звёздный Лев #55', '#FFD147', 'Поддерживаю! Если кто-то тоже любит долгие прогулки без телефона — кидайте тайный лайк!', 0],
+      ['rm_cr_1', 'creative', 1004, 'Синтвейв #77', '#38BDF8', 'Пишу новый бит на синтезаторе — делитесь треками, которые сегодня в ушах!', 1],
+    ];
+    for (const [id, topic, senderId, alias, maskHue, text, isVip] of seedRooms) {
+      db.prepare(
+        'INSERT OR IGNORE INTO anon_room_messages (id, topic, sender_id, alias, mask_hue, text, is_vip) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(id, topic, senderId, alias, maskHue, text, isVip);
+    }
+  }
+}
+
+initDatabase();
+seedDatabaseIfNeeded();
+
+function safeJsonArray(raw: unknown): string[] {
+  if (typeof raw !== 'string' || !raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((v) => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function rowToProfile(row: Record<string, unknown>): Profile {
+  const photos = safeJsonArray(row.photos_json);
+  const fallbackPhoto = typeof row.photo_id === 'string' && row.photo_id.startsWith('/') ? [row.photo_id] : [];
+  const finalPhotos = photos.length > 0 ? photos : fallbackPhoto;
+
+  const filters: UserFilters = {
+    lookFor: ((row.look_for as LookFor) || 'all'),
+    minAge: Number(row.min_age ?? 18),
+    maxAge: Number(row.max_age ?? 40),
+    cityOnly: Boolean(row.city_only),
+    topic: ((row.filter_topic as TopicKey) || 'all'),
+    minHeight: Number(row.filter_min_height ?? 145),
+    maxHeight: Number(row.filter_max_height ?? 215),
+    minWeight: Number(row.filter_min_weight ?? 40),
+    maxWeight: Number(row.filter_max_weight ?? 130),
+    zodiac: String(row.filter_zodiac ?? ''),
+    smoking: String(row.filter_smoking ?? ''),
+    drinking: String(row.filter_drinking ?? ''),
+    verifiedOnly: Boolean(row.filter_verified_only),
+  };
+
+  return {
+    userId: Number(row.user_id),
+    username: String(row.username || `user_${row.user_id}`),
+    name: String(row.name || 'Гость'),
+    age: Number(row.age || 24),
+    gender: (row.gender === 'f' ? 'f' : 'm') as Gender,
+    lookFor: ((row.look_for as LookFor) || 'all'),
+    goal: ((row.goal as GoalKey) || 'love'),
+    topic: ((row.topic as Exclude<TopicKey, 'all'>) || 'romance'),
+    city: String(row.city || 'Москва'),
+    distanceKm: Number(row.distance_km ?? 3),
+    bio: String(row.bio || ''),
+    photos: finalPhotos,
+    accentHue: String(row.accent_hue || '#FF3B5C'),
+    zodiac: String(row.zodiac || 'Лев'),
+    heightCm: Number(row.height_cm || 175),
+    weightKg: Number(row.weight_kg || 65),
+    bodyType: String(row.body_type || 'Обычное'),
+    smoking: ((row.smoking as SmokingHabit) || 'Не курю'),
+    drinking: ((row.drinking as DrinkingHabit) || 'По праздникам'),
+    occupation: String(row.occupation || ''),
+    interests: safeJsonArray(row.interests_json),
+    isVerified: Boolean(row.is_verified),
+    isActive: Boolean(row.is_active ?? 1),
+    isOnline: Boolean(row.is_online ?? 1),
+    isIncognito: Boolean(row.is_incognito ?? 0),
+    likesCount: Number(row.likes_count ?? 0),
+    subscriptionTier: ((row.subscription_tier as SubscriptionTier) || 'free'),
+    boostUntil: row.boost_until ? String(row.boost_until) : null,
+    streakDays: Number(row.streak_days ?? 1),
+    bonusSwipes: Number(row.bonus_swipes ?? 0),
+    referralCount: Number(row.referral_count ?? 0),
+    superlikesLeft: Number(row.superlikes_left ?? 1),
+    boostsLeft: Number(row.boosts_left ?? 0),
+    rewindsLeft: Number(row.rewinds_left ?? 1),
+    moodStatus: String(row.mood_status || 'Ищу кофе и прогулку'),
+    cardFrame: ((row.card_frame as CardFrameId) || 'classic'),
+    filters,
+  };
+}
+
+function verifyTelegramInitData(initData: string): { id: number; first_name?: string; username?: string } | null {
+  if (!initData || !BOT_TOKEN) return null;
+  try {
+    const params = new URLSearchParams(initData);
+    const hash = params.get('hash');
+    if (!hash) return null;
+    params.delete('hash');
+    const dataCheckString = Array.from(params.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}=${v}`)
+      .join('\n');
+    const secretKey = crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
+    const expectedHash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
+    if (expectedHash !== hash) return null;
+    const userJson = params.get('user');
+    if (!userJson) return null;
+    const parsed = JSON.parse(userJson);
+    if (typeof parsed?.id === 'number') return parsed;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function resolveUserId(req: Request): number {
+  const initData = req.header('x-telegram-init-data') || '';
+  const tgUser = verifyTelegramInitData(initData);
+  if (tgUser) {
+    const exists = db.prepare('SELECT 1 FROM users WHERE user_id = ?').get(tgUser.id);
+    if (!exists) {
+      db.prepare(
+        `INSERT INTO users (user_id, username, name, age, gender, look_for, goal, city, bio, photo_id, likes_count, subscription_tier)
+         VALUES (?, ?, ?, 24, 'm', 'all', 'love', 'Москва', 'Новый участник MogVibe', '', 5, 'free')`
+      ).run(tgUser.id, tgUser.username || `tg_${tgUser.id}`, tgUser.first_name || 'Участник');
+    }
+    return tgUser.id;
+  }
+  return 1;
+}
+
+function getProfileById(userId: number): Profile | null {
+  const row = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as Record<string, unknown> | undefined;
+  return row ? rowToProfile(row) : null;
+}
+
+function buildBootstrap(userId: number) {
+  const meRow = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as Record<string, unknown>;
+  const me = rowToProfile(meRow);
+  const likesUnlocked = Boolean(meRow.likes_unlocked) || canAccessFeature(me.subscriptionTier, 'see_who_liked');
+
+  const swipesToday = Number(
+    (
+      db
+        .prepare("SELECT COUNT(*) AS c FROM likes WHERE from_id = ? AND date(created_at) = date('now')")
+        .get(userId) as { c: number }
+    ).c
+  );
+  const totalSwipes = Number(
+    (db.prepare('SELECT COUNT(*) AS c FROM likes WHERE from_id = ?').get(userId) as { c: number }).c
+  );
+  const matchesCount = Number(
+    (
+      db
+        .prepare('SELECT COUNT(*) AS c FROM matches WHERE user1_id = ? OR user2_id = ?')
+        .get(userId, userId) as { c: number }
+    ).c
+  );
+  const swipeLimit = getEffectiveDailySwipeLimit(me.subscriptionTier, me.bonusSwipes, me.likesCount);
+
+  // Feed candidates: exclude self, already swiped, blocked
+  const rawCandidates = db
+    .prepare(
+      `SELECT * FROM users
+       WHERE user_id != ?
+         AND is_active = 1
+         AND COALESCE(is_blocked, 0) = 0
+         AND user_id NOT IN (SELECT to_id FROM likes WHERE from_id = ?)
+       ORDER BY
+         (boost_until IS NOT NULL AND boost_until > CURRENT_TIMESTAMP) DESC,
+         CASE subscription_tier WHEN 'premium' THEN 3 WHEN 'plus' THEN 2 WHEN 'lite' THEN 1 ELSE 0 END DESC,
+         likes_count DESC,
+         user_id ASC`
+    )
+    .all(userId, userId) as Record<string, unknown>[];
+
+  const allUnseenProfiles = rawCandidates.map(rowToProfile);
+  const feed = allUnseenProfiles.filter((cand) => matchesFilters(cand, me.filters, me.city));
+
+  // Incoming likes (people who liked me, whom I haven't swiped yet)
+  const rawIncoming = db
+    .prepare(
+      `SELECT u.*, l.message AS like_message, l.is_superlike AS like_superlike, l.created_at AS like_created_at
+       FROM likes l
+       JOIN users u ON u.user_id = l.from_id
+       WHERE l.to_id = ?
+         AND l.is_like = 1
+         AND l.from_id NOT IN (SELECT to_id FROM likes WHERE from_id = ?)
+       ORDER BY l.is_superlike DESC, l.created_at DESC`
+    )
+    .all(userId, userId) as Record<string, unknown>[];
+
+  const incomingLikes: IncomingLikeItem[] = rawIncoming.map((r) => ({
+    profile: rowToProfile(r),
+    message: r.like_message ? String(r.like_message) : null,
+    isSuperlike: Boolean(r.like_superlike),
+    createdAt: String(r.like_created_at || ''),
+  }));
+
+  // Matches
+  const rawMatches = db
+    .prepare(
+      `SELECT m.id AS match_id, m.user1_id, m.user2_id, m.user1_shared, m.user2_shared, m.source, m.created_at AS match_created_at, u.*
+       FROM matches m
+       JOIN users u ON u.user_id = CASE WHEN m.user1_id = ? THEN m.user2_id ELSE m.user1_id END
+       WHERE m.user1_id = ? OR m.user2_id = ?
+       ORDER BY m.created_at DESC`
+    )
+    .all(userId, userId, userId) as Record<string, unknown>[];
+
+  const matches: MatchItem[] = rawMatches.map((r) => {
+    const partner = rowToProfile(r);
+    const isU1 = Number(r.user1_id) === userId;
+    const myShared = Boolean(isU1 ? r.user1_shared : r.user2_shared);
+    const theirShared = Boolean(isU1 ? r.user2_shared : r.user1_shared);
+    const [a, b] = [userId, partner.userId].sort((x, y) => x - y);
+    const lastMsgRow = db
+      .prepare('SELECT text FROM chat_messages WHERE room_key = ? ORDER BY rowid DESC LIMIT 1')
+      .get(`match:${a}:${b}`) as { text: string } | undefined;
+    return {
+      matchId: Number(r.match_id),
+      profile: partner,
+      myShared,
+      theirShared,
+      bothShared: myShared && theirShared,
+      source: r.source === 'blind' ? 'blind' : r.source === 'room' ? 'room' : 'swipe',
+      lastMessage: lastMsgRow?.text ?? null,
+      createdAt: String(r.match_created_at || ''),
+    };
+  });
+
+  // Leaderboard top profiles by likes_count
+  const rawLeaderboard = db
+    .prepare(
+      `SELECT * FROM users WHERE is_active = 1 AND COALESCE(is_blocked, 0) = 0 ORDER BY likes_count DESC LIMIT 12`
+    )
+    .all() as Record<string, unknown>[];
+  const leaderboard = rawLeaderboard.map(rowToProfile);
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const wheelSpinsMax = getDailyWheelSpinsLimit(me.subscriptionTier);
+  const wheelUsed = String(meRow.wheel_spin_date || '') === todayIso ? Number(meRow.wheel_spins_today || 0) : 0;
+  const wheelSpinsLeft = Math.max(0, wheelSpinsMax - wheelUsed);
+
+  const roomLimit = getDailyRoomMessagesLimit(me.subscriptionTier);
+  const roomUsed = String(meRow.room_msg_date || '') === todayIso ? Number(meRow.room_msgs_today || 0) : 0;
+  const roomMessagesLeft = roomLimit >= 9000 ? 9999 : Math.max(0, roomLimit - roomUsed);
+
+  return {
+    me,
+    likesUnlocked,
+    stats: {
+      swipesToday,
+      swipeLimit,
+      totalSwipes,
+      likesIn: me.likesCount,
+      matchesCount,
+      streakDays: me.streakDays,
+      referrals: me.referralCount,
+      wheelSpinsLeft,
+      wheelSpinsMax,
+      roomMessagesLeft,
+    },
+    feed,
+    totalCandidatesCount: allUnseenProfiles.length,
+    incomingLikes,
+    matches,
+    leaderboard,
+  };
+}
+
+function getRoomMessages(roomKey: string): ChatMessage[] {
+  const rows = db
+    .prepare('SELECT id, sender_id, text, is_system, gift_id, created_at FROM chat_messages WHERE room_key = ? ORDER BY rowid ASC')
+    .all(roomKey) as Record<string, unknown>[];
+  return rows.map((r) => ({
+    id: String(r.id),
+    senderId: Number(r.sender_id),
+    text: String(r.text),
+    isSystem: Boolean(r.is_system),
+    giftId: r.gift_id ? String(r.gift_id) : undefined,
+    createdAt: String(r.created_at),
+  }));
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+
+  // Serve generated assets directly in all environments
+  app.use('/src/assets', express.static(path.join(process.cwd(), 'src', 'assets')));
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ status: 'ok', service: 'mogvibe-miniapp' });
+  });
+
+  app.get('/api/bootstrap', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    res.json(buildBootstrap(userId));
+  });
+
+  app.post('/api/swipe', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const { targetId, action, message } = req.body as {
+      targetId?: number;
+      action?: 'like' | 'skip' | 'superlike';
+      message?: string;
+    };
+    if (!targetId || !action || !['like', 'skip', 'superlike'].includes(action)) {
+      res.status(400).json({ error: 'Некорректные параметры свайпа' });
+      return;
+    }
+
+    const me = getProfileById(userId);
+    if (!me) {
+      res.status(404).json({ error: 'Профиль не найден' });
+      return;
+    }
+
+    const swipesToday = Number(
+      (
+        db
+          .prepare("SELECT COUNT(*) AS c FROM likes WHERE from_id = ? AND date(created_at) = date('now')")
+          .get(userId) as { c: number }
+      ).c
+    );
+    const limit = getEffectiveDailySwipeLimit(me.subscriptionTier, me.bonusSwipes, me.likesCount);
+    if (swipesToday >= limit) {
+      res.status(402).json({ error: 'Дневной лимит свайпов исчерпан', code: 'SWIPE_LIMIT' });
+      return;
+    }
+
+    const isLike = action === 'like' || action === 'superlike';
+    const isSuperlike = action === 'superlike';
+
+    if (isSuperlike && me.subscriptionTier !== 'premium') {
+      if (me.superlikesLeft <= 0) {
+        res.status(402).json({ error: 'Суперлайки закончились — пополните в разделе подписок', code: 'NO_SUPERLIKES' });
+        return;
+      }
+      db.prepare('UPDATE users SET superlikes_left = MAX(0, superlikes_left - 1) WHERE user_id = ?').run(userId);
+    }
+
+    const cleanMsg = typeof message === 'string' && message.trim() ? message.trim().slice(0, 200) : null;
+
+    db.prepare(
+      `INSERT INTO likes (from_id, to_id, is_like, message, is_superlike)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(from_id, to_id) DO UPDATE SET
+         is_like = excluded.is_like,
+         message = excluded.message,
+         is_superlike = excluded.is_superlike,
+         created_at = CURRENT_TIMESTAMP`
+    ).run(userId, targetId, isLike ? 1 : 0, cleanMsg, isSuperlike ? 1 : 0);
+
+    let matched = false;
+    if (isLike) {
+      db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?').run(targetId);
+
+      // Check if target already liked me, OR organic match on superlike / featured online profile
+      const mutual = db
+        .prepare('SELECT 1 FROM likes WHERE from_id = ? AND to_id = ? AND is_like = 1')
+        .get(targetId, userId);
+
+      const shouldAutoMatch = Boolean(mutual) || isSuperlike || targetId === 1001 || targetId === 1003;
+      if (shouldAutoMatch) {
+        if (!mutual) {
+          db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (?, ?, 1)').run(targetId, userId);
+          db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?').run(userId);
+        }
+        const [u1, u2] = [userId, targetId].sort((a, b) => a - b);
+        db.prepare("INSERT OR IGNORE INTO matches (user1_id, user2_id, source) VALUES (?, ?, 'swipe')").run(u1, u2);
+        matched = true;
+      }
+    }
+
+    const matchedProfile = matched ? getProfileById(targetId) : null;
+    res.json({
+      matched,
+      matchedProfile,
+      bootstrap: buildBootstrap(userId),
+    });
+  });
+
+  app.post('/api/rewind', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const me = getProfileById(userId);
+    if (!me) {
+      res.status(404).json({ error: 'Профиль не найден' });
+      return;
+    }
+    if (!canAccessFeature(me.subscriptionTier, 'unlimited_rewinds') && me.rewindsLeft <= 0) {
+      res.status(402).json({ error: 'Возвраты на сегодня закончились — подключите Lite или выше', code: 'NO_REWINDS' });
+      return;
+    }
+    const lastSkip = db
+      .prepare('SELECT to_id FROM likes WHERE from_id = ? AND is_like = 0 ORDER BY created_at DESC LIMIT 1')
+      .get(userId) as { to_id: number } | undefined;
+    if (!lastSkip) {
+      res.status(404).json({ error: 'Нет пропущенных анкет для возврата' });
+      return;
+    }
+    db.prepare('DELETE FROM likes WHERE from_id = ? AND to_id = ?').run(userId, lastSkip.to_id);
+    if (!canAccessFeature(me.subscriptionTier, 'unlimited_rewinds')) {
+      db.prepare('UPDATE users SET rewinds_left = MAX(0, rewinds_left - 1) WHERE user_id = ?').run(userId);
+    }
+    res.json({ restoredId: lastSkip.to_id, bootstrap: buildBootstrap(userId) });
+  });
+
+  app.post('/api/filters', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const f = req.body as Partial<UserFilters>;
+    const minAge = Math.max(16, Math.min(99, Number(f.minAge ?? 18)));
+    const maxAge = Math.max(minAge, Math.min(99, Number(f.maxAge ?? 40)));
+    const minHeight = Math.max(120, Math.min(230, Number(f.minHeight ?? 145)));
+    const maxHeight = Math.max(minHeight, Math.min(230, Number(f.maxHeight ?? 215)));
+    const minWeight = Math.max(35, Math.min(180, Number(f.minWeight ?? 40)));
+    const maxWeight = Math.max(minWeight, Math.min(180, Number(f.maxWeight ?? 130)));
+
+    db.prepare(
+      `UPDATE users SET
+        look_for = ?,
+        min_age = ?,
+        max_age = ?,
+        city_only = ?,
+        filter_topic = ?,
+        filter_min_height = ?,
+        filter_max_height = ?,
+        filter_min_weight = ?,
+        filter_max_weight = ?,
+        filter_zodiac = ?,
+        filter_smoking = ?,
+        filter_drinking = ?,
+        filter_verified_only = ?
+       WHERE user_id = ?`
+    ).run(
+      f.lookFor || 'all',
+      minAge,
+      maxAge,
+      f.cityOnly ? 1 : 0,
+      f.topic || 'all',
+      minHeight,
+      maxHeight,
+      minWeight,
+      maxWeight,
+      String(f.zodiac || ''),
+      String(f.smoking || ''),
+      String(f.drinking || ''),
+      f.verifiedOnly ? 1 : 0,
+      userId
+    );
+
+    res.json({ bootstrap: buildBootstrap(userId) });
+  });
+
+  app.post('/api/profile', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const body = req.body as Partial<Profile>;
+    const me = getProfileById(userId);
+    if (!me) {
+      res.status(404).json({ error: 'Профиль не найден' });
+      return;
+    }
+
+    const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 40) : me.name;
+    const age = Number.isFinite(Number(body.age)) ? Math.max(16, Math.min(99, Number(body.age))) : me.age;
+    const city = typeof body.city === 'string' && body.city.trim() ? body.city.trim().slice(0, 50) : me.city;
+    const bio = typeof body.bio === 'string' ? body.bio.trim().slice(0, 320) : me.bio;
+    const heightCm = Number.isFinite(Number(body.heightCm))
+      ? Math.max(120, Math.min(230, Number(body.heightCm)))
+      : me.heightCm;
+    const weightKg = Number.isFinite(Number(body.weightKg))
+      ? Math.max(35, Math.min(180, Number(body.weightKg)))
+      : me.weightKg;
+    const zodiac = typeof body.zodiac === 'string' ? body.zodiac.slice(0, 30) : me.zodiac;
+    const bodyType = typeof body.bodyType === 'string' ? body.bodyType.slice(0, 30) : me.bodyType;
+    const smoking = typeof body.smoking === 'string' ? body.smoking : me.smoking;
+    const drinking = typeof body.drinking === 'string' ? body.drinking : me.drinking;
+    const occupation = typeof body.occupation === 'string' ? body.occupation.trim().slice(0, 70) : me.occupation;
+    const goal = typeof body.goal === 'string' ? body.goal : me.goal;
+    const topic = typeof body.topic === 'string' ? body.topic : me.topic;
+    const gender = body.gender === 'f' || body.gender === 'm' ? body.gender : me.gender;
+    const interests = Array.isArray(body.interests)
+      ? body.interests.map((s) => String(s).trim()).filter(Boolean).slice(0, 8)
+      : me.interests;
+    const isActive = typeof body.isActive === 'boolean' ? body.isActive : me.isActive;
+    const isVerified = typeof body.isVerified === 'boolean' ? body.isVerified : me.isVerified;
+    const isIncognito =
+      typeof body.isIncognito === 'boolean' && canAccessFeature(me.subscriptionTier, 'incognito')
+        ? body.isIncognito
+        : me.isIncognito;
+    const moodStatus =
+      typeof body.moodStatus === 'string' && body.moodStatus.trim()
+        ? body.moodStatus.trim().slice(0, 48)
+        : me.moodStatus;
+    const requestedFrame = CARD_FRAMES.find((f) => f.id === body.cardFrame);
+    const cardFrame: CardFrameId =
+      requestedFrame && canUseTierItem(me.subscriptionTier, requestedFrame.minTier)
+        ? requestedFrame.id
+        : me.cardFrame;
+
+    db.prepare(
+      `UPDATE users SET
+        name = ?, age = ?, gender = ?, city = ?, bio = ?, goal = ?, topic = ?,
+        zodiac = ?, height = ?, height_cm = ?, weight_kg = ?, body_type = ?,
+        smoking = ?, drinking = ?, habits = ?, occupation = ?, interests_json = ?,
+        is_active = ?, is_verified = ?, is_incognito = ?, mood_status = ?, card_frame = ?, last_seen = CURRENT_TIMESTAMP
+       WHERE user_id = ?`
+    ).run(
+      name,
+      age,
+      gender,
+      city,
+      bio,
+      goal,
+      topic,
+      zodiac,
+      `${heightCm} см`,
+      heightCm,
+      weightKg,
+      bodyType,
+      smoking,
+      drinking,
+      `${smoking} · ${drinking}`,
+      occupation,
+      JSON.stringify(interests),
+      isActive ? 1 : 0,
+      isVerified ? 1 : 0,
+      isIncognito ? 1 : 0,
+      moodStatus,
+      cardFrame,
+      userId
+    );
+
+    res.json({ bootstrap: buildBootstrap(userId) });
+  });
+
+  app.post('/api/subscribe', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const { tier, cycle } = req.body as { tier?: SubscriptionTier; cycle?: BillingCycle };
+    const plan = SUBSCRIPTION_PLANS.find((p) => p.id === tier);
+    if (!plan) {
+      res.status(400).json({ error: 'Неизвестный тариф' });
+      return;
+    }
+    const billingCycle: BillingCycle = cycle === 'quarter' || cycle === 'year' ? cycle : 'month';
+    const pricing = getPlanPrice(plan, billingCycle);
+    const months = billingCycle === 'year' ? 12 : billingCycle === 'quarter' ? 3 : 1;
+
+    const activeTier = plan.id;
+    const superlikesGrant = activeTier === 'premium' ? 99 : activeTier === 'plus' ? 5 : activeTier === 'lite' ? 2 : 1;
+    const boostsGrant = activeTier === 'premium' ? 3 : activeTier === 'plus' ? 1 : 0;
+    const rewindsGrant = activeTier === 'premium' ? 99 : activeTier === 'plus' ? 10 : activeTier === 'lite' ? 3 : 1;
+    const unlockLikes = activeTier !== 'free' ? 1 : 0;
+
+    db.prepare(
+      `UPDATE users SET
+        subscription_tier = ?,
+        subscription_until = datetime('now', ?),
+        superlikes_left = MAX(superlikes_left, ?),
+        boosts_left = boosts_left + ?,
+        rewinds_left = MAX(rewinds_left, ?),
+        likes_unlocked = MAX(COALESCE(likes_unlocked, 0), ?)
+       WHERE user_id = ?`
+    ).run(activeTier, `+${months * 30} days`, superlikesGrant, boostsGrant, rewindsGrant, unlockLikes, userId);
+
+    const chargeId = `web_sub_${userId}_${activeTier}_${Date.now()}`;
+    db.prepare(
+      "INSERT OR IGNORE INTO payments (user_id, charge_id, payload, amount, currency) VALUES (?, ?, ?, ?, 'XTR')"
+    ).run(userId, chargeId, `sub:${activeTier}:${billingCycle}`, pricing.totalStars);
+
+    res.json({ activated: activeTier, bootstrap: buildBootstrap(userId) });
+  });
+
+  app.post('/api/buy-item', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const { itemId } = req.body as { itemId?: string };
+    const product = ONE_TIME_PRODUCTS.find((p) => p.id === itemId);
+    if (!product) {
+      res.status(400).json({ error: 'Товар не найден' });
+      return;
+    }
+
+    if (itemId === 'boost_24h') {
+      db.prepare("UPDATE users SET boost_until = datetime('now', '+24 hours'), likes_count = likes_count + 3 WHERE user_id = ?").run(
+        userId
+      );
+    } else if (itemId === 'superlikes_5') {
+      db.prepare('UPDATE users SET superlikes_left = COALESCE(superlikes_left, 0) + 5 WHERE user_id = ?').run(userId);
+    } else if (itemId === 'unlock_likes') {
+      db.prepare('UPDATE users SET likes_unlocked = 1 WHERE user_id = ?').run(userId);
+    }
+
+    const chargeId = `web_item_${userId}_${itemId}_${Date.now()}`;
+    db.prepare(
+      "INSERT OR IGNORE INTO payments (user_id, charge_id, payload, amount, currency) VALUES (?, ?, ?, ?, 'XTR')"
+    ).run(userId, chargeId, `stars:${itemId}`, product.stars);
+
+    res.json({ purchased: itemId, bootstrap: buildBootstrap(userId) });
+  });
+
+  app.post('/api/incoming-likes/respond', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const { fromId, action } = req.body as { fromId?: number; action?: 'like' | 'skip' };
+    if (!fromId || (action !== 'like' && action !== 'skip')) {
+      res.status(400).json({ error: 'Некорректный запрос' });
+      return;
+    }
+    const isLike = action === 'like';
+    db.prepare(
+      `INSERT INTO likes (from_id, to_id, is_like) VALUES (?, ?, ?)
+       ON CONFLICT(from_id, to_id) DO UPDATE SET is_like = excluded.is_like`
+    ).run(userId, fromId, isLike ? 1 : 0);
+
+    let matched = false;
+    if (isLike) {
+      const [u1, u2] = [userId, fromId].sort((a, b) => a - b);
+      db.prepare("INSERT OR IGNORE INTO matches (user1_id, user2_id, source) VALUES (?, ?, 'swipe')").run(u1, u2);
+      db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?').run(fromId);
+      matched = true;
+    }
+
+    res.json({
+      matched,
+      matchedProfile: matched ? getProfileById(fromId) : null,
+      bootstrap: buildBootstrap(userId),
+    });
+  });
+
+  app.get('/api/matches/:partnerId/messages', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const partnerId = Number(req.params.partnerId);
+    const [a, b] = [userId, partnerId].sort((x, y) => x - y);
+    res.json({ messages: getRoomMessages(`match:${a}:${b}`) });
+  });
+
+  app.post('/api/matches/:partnerId/messages', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const partnerId = Number(req.params.partnerId);
+    const text = String(req.body?.text || '').trim().slice(0, 600);
+    if (!text) {
+      res.status(400).json({ error: 'Введите сообщение' });
+      return;
+    }
+    const [a, b] = [userId, partnerId].sort((x, y) => x - y);
+    const roomKey = `match:${a}:${b}`;
+    db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
+      `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      roomKey,
+      userId,
+      text
+    );
+
+    // Friendly instant response for seeded profiles
+    const partner = getProfileById(partnerId);
+    if (partner && partnerId >= 1000) {
+      const priorCount = getRoomMessages(roomKey).filter((m) => m.senderId === userId).length;
+      const { reply } = generateBlindReply(partner, text, Math.min(priorCount, 1));
+      db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
+        `r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        roomKey,
+        partnerId,
+        reply
+      );
+    }
+
+    res.json({ messages: getRoomMessages(roomKey), bootstrap: buildBootstrap(userId) });
+  });
+
+  app.post('/api/matches/:partnerId/share-contact', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const partnerId = Number(req.params.partnerId);
+    const [u1, u2] = [userId, partnerId].sort((x, y) => x - y);
+    const col = userId === u1 ? 'user1_shared' : 'user2_shared';
+    const otherCol = userId === u1 ? 'user2_shared' : 'user1_shared';
+    // For seeded profiles, partner happily reciprocates contact exchange
+    if (partnerId >= 1000) {
+      db.prepare(`UPDATE matches SET ${col} = 1, ${otherCol} = 1 WHERE user1_id = ? AND user2_id = ?`).run(u1, u2);
+    } else {
+      db.prepare(`UPDATE matches SET ${col} = 1 WHERE user1_id = ? AND user2_id = ?`).run(u1, u2);
+    }
+    res.json({ bootstrap: buildBootstrap(userId) });
+  });
+
+  app.post('/api/matches/:partnerId/gift', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const partnerId = Number(req.params.partnerId);
+    const giftId = String(req.body?.giftId || '');
+    const gift = PIXEL_GIFTS.find((g) => g.id === giftId);
+    const me = getProfileById(userId);
+    if (!gift || !me) {
+      res.status(400).json({ error: 'Подарок не найден' });
+      return;
+    }
+    if (!canUseTierItem(me.subscriptionTier, gift.minTier)) {
+      res.status(402).json({ error: `Подарок «${gift.name}» открывается с тарифа ${gift.minTier.toUpperCase()}`, code: 'TIER_LOCKED' });
+      return;
+    }
+    const [a, b] = [userId, partnerId].sort((x, y) => x - y);
+    const roomKey = `match:${a}:${b}`;
+    db.prepare(
+      'INSERT INTO chat_messages (id, room_key, sender_id, text, gift_id) VALUES (?, ?, ?, ?, ?)'
+    ).run(
+      `gift_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      roomKey,
+      userId,
+      `Подарил(а) «${gift.name}» (+${gift.likesBoost} к рангу!)`,
+      gift.id
+    );
+    db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + ? WHERE user_id = ?').run(
+      gift.likesBoost,
+      partnerId
+    );
+    if (partnerId >= 1000) {
+      db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
+        `gr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        roomKey,
+        partnerId,
+        `Вау, спасибо за «${gift.name}»!! Очень крутой пиксель-жест!`
+      );
+    }
+    res.json({ messages: getRoomMessages(roomKey), bootstrap: buildBootstrap(userId) });
+  });
+
+  // ── Anonymous Blind Chat ("Искра" / "Блиц 3 мин" / "Правда или Действие") ──
+
+  app.post('/api/blind/start', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const topic = (String(req.body?.topic || 'all') as TopicKey) || 'all';
+    const rawMode = String(req.body?.mode || 'spark');
+    const mode: BlindMode = rawMode === 'blitz' || rawMode === 'truth_dare' ? rawMode : 'spark';
+    const excludePartnerId = Number(req.body?.excludePartnerId || 0);
+
+    const me = getProfileById(userId);
+    if (mode === 'truth_dare' && me && !canAccessFeature(me.subscriptionTier, 'truth_dare_blind')) {
+      res.status(402).json({ error: 'Режим «Правда или Действие» открывается с тарифа Lite (99 ₽)', code: 'TIER_LOCKED' });
+      return;
+    }
+
+    const candidates = db
+      .prepare('SELECT * FROM users WHERE user_id != ? AND is_active = 1')
+      .all(userId) as Record<string, unknown>[];
+    const profiles = candidates.map(rowToProfile).filter((p) => p.userId !== excludePartnerId);
+
+    const topicFiltered = topic === 'all' ? profiles : profiles.filter((p) => p.topic === topic);
+    const pool = topicFiltered.length > 0 ? topicFiltered : profiles;
+    const partner = pool[Math.floor(Math.random() * pool.length)] || profiles[0];
+
+    const sessionId = `blind_${userId}_${Date.now()}`;
+    db.prepare(
+      `INSERT INTO web_blind_sessions (session_id, user_id, partner_id, topic, mode, status, my_reveal, partner_reveal, vibe_score)
+       VALUES (?, ?, ?, ?, ?, 'chatting', 0, 0, 24)`
+    ).run(sessionId, userId, partner.userId, topic, mode);
+
+    const roomKey = `blind:${sessionId}`;
+    const openerByMode: Record<BlindMode, string> = {
+      blitz: 'Таймер пошёл! У нас ровно 3 минуты, чтобы поймать вайб. Твоя главная страсть прямо сейчас — за 5 слов?',
+      truth_dare: 'Играем в «Правда или Действие» вслепую! Выбирай карточку внизу или задавай первый смелый вопрос!',
+      spark:
+        topic === 'night_vibe'
+          ? 'Привет, незнакомец! Тоже не спится? Что у тебя сегодня за настроение?'
+          : topic === 'cinema_games'
+            ? 'Хэй! Если бы нужно было выбрать один фильм или игру на сегодня вечером — что включим?'
+            : 'Привет! Приятно попасть в анонимку. Расскажи, что сегодня подняло тебе настроение?',
+    };
+
+    db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
+      `b_open_${Date.now()}`,
+      roomKey,
+      partner.userId,
+      openerByMode[mode]
+    );
+
+    res.json({
+      session: {
+        sessionId,
+        topic,
+        mode,
+        status: 'chatting',
+        partner: null,
+        myReveal: false,
+        partnerReveal: false,
+        vibeScore: 24,
+        secondsLeft: mode === 'blitz' ? 180 : undefined,
+        messages: getRoomMessages(roomKey),
+      },
+    });
+  });
+
+  app.post('/api/blind/message', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const sessionId = String(req.body?.sessionId || '');
+    const text = String(req.body?.text || '').trim().slice(0, 500);
+    if (!sessionId || !text) {
+      res.status(400).json({ error: 'Пустое сообщение' });
+      return;
+    }
+
+    const row = db
+      .prepare('SELECT * FROM web_blind_sessions WHERE session_id = ? AND user_id = ?')
+      .get(sessionId, userId) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Сессия чата не найдена' });
+      return;
+    }
+
+    const partnerId = Number(row.partner_id);
+    const partner = getProfileById(partnerId);
+    if (!partner) {
+      res.status(404).json({ error: 'Собеседник не найден' });
+      return;
+    }
+
+    const roomKey = `blind:${sessionId}`;
+    db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
+      `bu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      roomKey,
+      userId,
+      text
+    );
+
+    const userTurns = getRoomMessages(roomKey).filter((m) => m.senderId === userId).length;
+    const { reply, vibeDelta, wantsReveal } = generateBlindReply(partner, text, Math.max(0, userTurns - 1));
+    const nextVibe = Math.min(100, Number(row.vibe_score || 24) + vibeDelta);
+    const nextPartnerReveal = Boolean(row.partner_reveal) || wantsReveal || nextVibe >= 68;
+
+    db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
+      `bp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      roomKey,
+      partnerId,
+      reply
+    );
+
+    let nextStatus = String(row.status);
+    if (Boolean(row.my_reveal) && nextPartnerReveal && nextStatus === 'chatting') {
+      nextStatus = 'revealed';
+    }
+
+    db.prepare(
+      'UPDATE web_blind_sessions SET vibe_score = ?, partner_reveal = ?, status = ? WHERE session_id = ?'
+    ).run(nextVibe, nextPartnerReveal ? 1 : 0, nextStatus, sessionId);
+
+    const isRevealed = nextStatus === 'revealed' || nextStatus === 'matched';
+
+    res.json({
+      session: {
+        sessionId,
+        topic: String(row.topic) as TopicKey,
+        mode: (String(row.mode || 'spark') as BlindMode),
+        status: nextStatus,
+        partner: isRevealed ? partner : null,
+        myReveal: Boolean(row.my_reveal),
+        partnerReveal: nextPartnerReveal,
+        vibeScore: nextVibe,
+        messages: getRoomMessages(roomKey),
+      },
+    });
+  });
+
+  app.post('/api/blind/reveal', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const sessionId = String(req.body?.sessionId || '');
+    const row = db
+      .prepare('SELECT * FROM web_blind_sessions WHERE session_id = ? AND user_id = ?')
+      .get(sessionId, userId) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Сессия не найдена' });
+      return;
+    }
+
+    const partner = getProfileById(Number(row.partner_id));
+    if (!partner) {
+      res.status(404).json({ error: 'Анкета собеседника не найдена' });
+      return;
+    }
+
+    const roomKey = `blind:${sessionId}`;
+    // Both sides agree -> mutual reveal!
+    db.prepare(
+      "UPDATE web_blind_sessions SET my_reveal = 1, partner_reveal = 1, status = 'revealed', vibe_score = MAX(vibe_score, 85) WHERE session_id = ?"
+    ).run(sessionId);
+
+    db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text, is_system) VALUES (?, ?, 0, ?, 1)').run(
+      `sys_rev_${Date.now()}`,
+      roomKey,
+      'Взаимное согласие получено! Анкеты открыты — теперь решите, ставить лайк или идти дальше.'
+    );
+
+    res.json({
+      session: {
+        sessionId,
+        topic: String(row.topic) as TopicKey,
+        mode: (String(row.mode || 'spark') as BlindMode),
+        status: 'revealed',
+        partner,
+        myReveal: true,
+        partnerReveal: true,
+        vibeScore: Math.max(85, Number(row.vibe_score || 85)),
+        messages: getRoomMessages(roomKey),
+      },
+    });
+  });
+
+  app.post('/api/blind/vote', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const { sessionId, action } = req.body as { sessionId?: string; action?: 'like' | 'skip' };
+    if (!sessionId || (action !== 'like' && action !== 'skip')) {
+      res.status(400).json({ error: 'Некорректное решение' });
+      return;
+    }
+
+    const row = db
+      .prepare('SELECT * FROM web_blind_sessions WHERE session_id = ? AND user_id = ?')
+      .get(sessionId, userId) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Сессия не найдена' });
+      return;
+    }
+
+    const partnerId = Number(row.partner_id);
+    const partner = getProfileById(partnerId);
+    const roomKey = `blind:${sessionId}`;
+
+    if (action === 'like') {
+      db.prepare(
+        `INSERT INTO likes (from_id, to_id, is_like) VALUES (?, ?, 1)
+         ON CONFLICT(from_id, to_id) DO UPDATE SET is_like = 1`
+      ).run(userId, partnerId);
+      db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (?, ?, 1)').run(partnerId, userId);
+      db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id IN (?, ?)').run(
+        userId,
+        partnerId
+      );
+
+      const [u1, u2] = [userId, partnerId].sort((a, b) => a - b);
+      db.prepare("INSERT OR IGNORE INTO matches (user1_id, user2_id, source) VALUES (?, ?, 'blind')").run(u1, u2);
+      // Copy blind chat highlight to match chat
+      db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text, is_system) VALUES (?, ?, 0, ?, 1)').run(
+        `m_blind_${Date.now()}`,
+        `match:${u1}:${u2}`,
+        'Вы познакомились в анонимном чате «Искра» и обменялись взаимным лайком!'
+      );
+
+      db.prepare("UPDATE web_blind_sessions SET status = 'matched' WHERE session_id = ?").run(sessionId);
+      db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text, is_system) VALUES (?, ?, 0, ?, 1)').run(
+        `sys_m_${Date.now()}`,
+        roomKey,
+        'Взаимный лайк! Вы добавлены в «Мэтчи и чаты» — можно продолжать общение и обменяться Telegram.'
+      );
+
+      res.json({
+        matched: true,
+        session: {
+          sessionId,
+          topic: String(row.topic) as TopicKey,
+          status: 'matched',
+          partner,
+          myReveal: true,
+          partnerReveal: true,
+          vibeScore: 100,
+          messages: getRoomMessages(roomKey),
+        },
+        bootstrap: buildBootstrap(userId),
+      });
+      return;
+    }
+
+    // Skip
+    db.prepare(
+      `INSERT INTO likes (from_id, to_id, is_like) VALUES (?, ?, 0)
+       ON CONFLICT(from_id, to_id) DO UPDATE SET is_like = 0`
+    ).run(userId, partnerId);
+    db.prepare("UPDATE web_blind_sessions SET status = 'ended' WHERE session_id = ?").run(sessionId);
+
+    res.json({
+      matched: false,
+      session: {
+        sessionId,
+        topic: String(row.topic) as TopicKey,
+        mode: (String(row.mode || 'spark') as BlindMode),
+        status: 'ended',
+        partner,
+        myReveal: true,
+        partnerReveal: true,
+        vibeScore: Number(row.vibe_score || 50),
+        messages: getRoomMessages(roomKey),
+      },
+      bootstrap: buildBootstrap(userId),
+    });
+  });
+
+  // ── Anonymous Topic Group Rooms & Secret Likes ─────────────────────────────
+
+  function getAnonRoomList(topic: string, viewerId: number): AnonRoomMessage[] {
+    const rows = db
+      .prepare('SELECT * FROM anon_room_messages WHERE topic = ? ORDER BY rowid ASC LIMIT 60')
+      .all(topic) as Record<string, unknown>[];
+    const likedSet = new Set(
+      (
+        db.prepare('SELECT to_id FROM likes WHERE from_id = ? AND is_like = 1').all(viewerId) as { to_id: number }[]
+      ).map((r) => r.to_id)
+    );
+    return rows.map((r) => ({
+      id: String(r.id),
+      topic: String(r.topic) as Exclude<TopicKey, 'all'>,
+      senderId: Number(r.sender_id),
+      alias: String(r.alias),
+      maskHue: String(r.mask_hue || '#2CE8C6'),
+      text: String(r.text),
+      isVip: Boolean(r.is_vip),
+      createdAt: String(r.created_at),
+      likedByMe: likedSet.has(Number(r.sender_id)),
+    }));
+  }
+
+  app.get('/api/rooms/:topic', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const topic = String(req.params.topic || 'night_vibe');
+    const boot = buildBootstrap(userId);
+    res.json({
+      messages: getAnonRoomList(topic, userId),
+      messagesLeft: boot.stats.roomMessagesLeft,
+    });
+  });
+
+  app.post('/api/rooms/:topic/message', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const topic = String(req.params.topic || 'night_vibe');
+    const text = String(req.body?.text || '').trim().slice(0, 320);
+    if (!text) {
+      res.status(400).json({ error: 'Введите сообщение' });
+      return;
+    }
+
+    const meRow = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as Record<string, unknown>;
+    const me = rowToProfile(meRow);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const usedToday = String(meRow.room_msg_date || '') === todayIso ? Number(meRow.room_msgs_today || 0) : 0;
+    const limit = getDailyRoomMessagesLimit(me.subscriptionTier);
+    if (limit < 9000 && usedToday >= limit) {
+      res.status(402).json({
+        error: 'Лимит сообщений в комнатах исчерпан — подключите Plus для безлимита!',
+        code: 'ROOM_LIMIT',
+      });
+      return;
+    }
+
+    const isVip = canAccessFeature(me.subscriptionTier, 'vip_room_aura');
+    const myAlias = isVip ? `VIP Маска #${(userId % 89) + 10}` : `Пиксель-Аноним #${(userId % 89) + 10}`;
+    db.prepare(
+      'INSERT INTO anon_room_messages (id, topic, sender_id, alias, mask_hue, text, is_vip) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(
+      `rm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      topic,
+      userId,
+      myAlias,
+      isVip ? '#FFD147' : '#FF3E6C',
+      text,
+      isVip ? 1 : 0
+    );
+
+    db.prepare('UPDATE users SET room_msgs_today = ?, room_msg_date = ? WHERE user_id = ?').run(
+      usedToday + 1,
+      todayIso,
+      userId
+    );
+
+    // Lively anonymous room reply from another masked guest
+    const roomGuests: [number, string, string][] = [
+      [1001, 'Лунный Пиксель #42', '#FF3E6C'],
+      [1002, 'Тёплый Эспрессо #31', '#A78BFA'],
+      [1004, 'Ретро Картридж #88', '#2CE8C6'],
+      [1005, 'Солнечный Бегун #23', '#FFD147'],
+    ];
+    const [guestId, guestAlias, guestHue] = roomGuests[Math.floor(Math.random() * roomGuests.length)];
+    const guest = getProfileById(guestId);
+    if (guest) {
+      const { reply } = generateBlindReply(guest, text, 0);
+      db.prepare(
+        'INSERT INTO anon_room_messages (id, topic, sender_id, alias, mask_hue, text, is_vip) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(
+        `rm_r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        topic,
+        guestId,
+        guestAlias,
+        guestHue,
+        reply,
+        guest.subscriptionTier === 'premium' ? 1 : 0
+      );
+    }
+
+    const boot = buildBootstrap(userId);
+    res.json({
+      messages: getAnonRoomList(topic, userId),
+      messagesLeft: boot.stats.roomMessagesLeft,
+      bootstrap: boot,
+    });
+  });
+
+  app.post('/api/rooms/:topic/secret-like', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const topic = String(req.params.topic || 'night_vibe');
+    const targetUserId = Number(req.body?.targetUserId || 0);
+    if (!targetUserId || targetUserId === userId) {
+      res.status(400).json({ error: 'Некорректный получатель' });
+      return;
+    }
+
+    db.prepare(
+      `INSERT INTO likes (from_id, to_id, is_like) VALUES (?, ?, 1)
+       ON CONFLICT(from_id, to_id) DO UPDATE SET is_like = 1`
+    ).run(userId, targetUserId);
+    db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (?, ?, 1)').run(targetUserId, userId);
+    db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id IN (?, ?)').run(
+      userId,
+      targetUserId
+    );
+    const [u1, u2] = [userId, targetUserId].sort((a, b) => a - b);
+    db.prepare("INSERT OR IGNORE INTO matches (user1_id, user2_id, source) VALUES (?, ?, 'room')").run(u1, u2);
+    db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text, is_system) VALUES (?, ?, 0, ?, 1)').run(
+      `m_room_${Date.now()}`,
+      `match:${u1}:${u2}`,
+      'Вы обменялись тайными лайками в Анонимной комнате — маски сняты!'
+    );
+
+    res.json({
+      matched: true,
+      matchedProfile: getProfileById(targetUserId),
+      messages: getAnonRoomList(topic, userId),
+      bootstrap: buildBootstrap(userId),
+    });
+  });
+
+  // ── Daily Pixel Fortune Wheel ("Колесо Вайба") ─────────────────────────────
+
+  app.post('/api/wheel/spin', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const meRow = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as Record<string, unknown>;
+    const me = rowToProfile(meRow);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const usedToday = String(meRow.wheel_spin_date || '') === todayIso ? Number(meRow.wheel_spins_today || 0) : 0;
+    const maxSpins = getDailyWheelSpinsLimit(me.subscriptionTier);
+
+    if (usedToday >= maxSpins) {
+      res.status(402).json({
+        error: 'Крутки на сегодня закончились — подключи Lite, Plus или Premium для доп. круток!',
+        code: 'NO_SPINS',
+      });
+      return;
+    }
+
+    const reward = WHEEL_REWARDS[Math.floor(Math.random() * WHEEL_REWARDS.length)];
+    if (reward.kind === 'swipes') {
+      db.prepare('UPDATE users SET bonus_swipes = COALESCE(bonus_swipes, 0) + ? WHERE user_id = ?').run(
+        reward.amount,
+        userId
+      );
+    } else if (reward.kind === 'superlike') {
+      db.prepare('UPDATE users SET superlikes_left = COALESCE(superlikes_left, 0) + ? WHERE user_id = ?').run(
+        reward.amount,
+        userId
+      );
+    } else if (reward.kind === 'rewind') {
+      db.prepare('UPDATE users SET rewinds_left = COALESCE(rewinds_left, 0) + ? WHERE user_id = ?').run(
+        reward.amount,
+        userId
+      );
+    } else if (reward.kind === 'likes') {
+      db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + ? WHERE user_id = ?').run(
+        reward.amount,
+        userId
+      );
+    } else if (reward.kind === 'boost') {
+      db.prepare("UPDATE users SET boost_until = datetime('now', '+6 hours'), boosts_left = boosts_left + 1 WHERE user_id = ?").run(
+        userId
+      );
+    }
+
+    db.prepare('UPDATE users SET wheel_spins_today = ?, wheel_spin_date = ? WHERE user_id = ?').run(
+      usedToday + 1,
+      todayIso,
+      userId
+    );
+
+    const boot = buildBootstrap(userId);
+    res.json({
+      reward,
+      spinsLeft: boot.stats.wheelSpinsLeft,
+      bootstrap: boot,
+    });
+  });
+
+  app.post('/api/referral/claim', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    db.prepare(
+      'UPDATE users SET bonus_swipes = COALESCE(bonus_swipes, 0) + 10, referral_count = COALESCE(referral_count, 0) + 1 WHERE user_id = ?'
+    ).run(userId);
+    res.json({ bootstrap: buildBootstrap(userId) });
+  });
+
+  if (process.env.NODE_ENV === 'production') {
+    const distDir = path.join(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  } else {
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: false },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`MogVibe Mini App server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start MogVibe server:', err);
+  process.exit(1);
+});

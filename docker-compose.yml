@@ -1,0 +1,30 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_PATH: /data/mogvibe.db
+    volumes:
+      - mogvibe_data:/data
+
+  miniapp:
+    image: node:22-slim
+    working_dir: /app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_PATH: /data/mogvibe.db
+      PORT: "3000"
+      NODE_ENV: production
+    ports:
+      - "3000:3000"
+    volumes:
+      - .:/app
+      - mogvibe_data:/data
+    command: sh -c "npm ci && npm run build && npm run start"
+
+volumes:
+  mogvibe_data:

@@ -1,0 +1,673 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  Gift,
+  Link2,
+  Lock,
+  MessageCircle,
+  Send,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import type {
+  ChatMessage,
+  IncomingLikeItem,
+  MatchItem,
+  SubscriptionTier,
+} from '../types';
+import {
+  ICEBREAKERS,
+  PIXEL_GIFTS,
+  canUseTierItem,
+  getRankByLikes,
+} from '../lib/domain';
+import {
+  fetchMatchMessages,
+  sendMatchGift,
+  sendMatchMessage,
+  shareMatchContact,
+} from '../lib/api';
+import { triggerHaptic } from '../lib/telegram';
+import { playPixelSfx } from '../lib/pixelAudio';
+import { emitPixelBurst } from './PixelFxCanvas';
+import {
+  PixelDice,
+  PixelGiftSprite,
+  PixelHeart,
+  PixelMascot,
+  PixelSparkle,
+  PixelStar,
+} from './PixelArt';
+import { ProfileMedia } from './ProfileMedia';
+
+interface LikesMatchesViewProps {
+  myUserId: number;
+  myTier: SubscriptionTier;
+  likesUnlocked: boolean;
+  incomingLikes: IncomingLikeItem[];
+  matches: MatchItem[];
+  initialSubTab?: 'likes' | 'matches';
+  onRespondIncoming: (fromId: number, action: 'like' | 'skip') => Promise<void>;
+  onUnlockLikes: () => void;
+  onRefreshMatches: (updatedMatches: MatchItem[]) => void;
+  onToast: (msg: string) => void;
+}
+
+const FRAME_CLASS: Record<string, string> = {
+  classic: 'pixel-frame-classic',
+  mint: 'pixel-frame-mint',
+  holo: 'pixel-frame-holo',
+  gold: 'pixel-frame-gold',
+};
+
+const TIER_LABEL: Record<SubscriptionTier, string> = {
+  free: 'Free',
+  lite: 'Lite',
+  plus: 'Plus',
+  premium: 'VIP',
+};
+
+export const LikesMatchesView: React.FC<LikesMatchesViewProps> = ({
+  myUserId,
+  myTier,
+  likesUnlocked,
+  incomingLikes,
+  matches,
+  initialSubTab = 'likes',
+  onRespondIncoming,
+  onUnlockLikes,
+  onRefreshMatches,
+  onToast,
+}) => {
+  const [subTab, setSubTab] = useState<'likes' | 'matches'>(initialSubTab);
+  const [activePartnerId, setActivePartnerId] = useState<number | null>(
+    matches[0]?.profile.userId ?? null
+  );
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [giftsOpen, setGiftsOpen] = useState(false);
+  const [sendingGiftId, setSendingGiftId] = useState<string | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  const activeMatch = matches.find((m) => m.profile.userId === activePartnerId) ?? null;
+
+  useEffect(() => {
+    if (!activePartnerId && matches.length > 0 && subTab === 'matches') {
+      setActivePartnerId(matches[0].profile.userId);
+    }
+  }, [matches, activePartnerId, subTab]);
+
+  useEffect(() => {
+    if (!activePartnerId || subTab !== 'matches') return;
+    let alive = true;
+    fetchMatchMessages(activePartnerId)
+      .then((res) => {
+        if (alive) setMessages(res.messages);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [activePartnerId, subTab]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length]);
+
+  const handleSend = async (e?: React.FormEvent, preset?: string) => {
+    e?.preventDefault();
+    const text = (preset ?? draft).trim();
+    if (!text || !activePartnerId || sending) return;
+    setDraft('');
+    setSending(true);
+    playPixelSfx('pop');
+    triggerHaptic('light');
+    try {
+      const res = await sendMatchMessage(activePartnerId, text);
+      setMessages(res.messages);
+      onRefreshMatches(res.bootstrap.matches);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleSendGift = async (giftId: string) => {
+    if (!activePartnerId || sendingGiftId) return;
+    const gift = PIXEL_GIFTS.find((g) => g.id === giftId);
+    if (!gift) return;
+    if (!canUseTierItem(myTier, gift.minTier)) {
+      playPixelSfx('skip');
+      onToast(`Подарок «${gift.name}» открывается на тарифе ${TIER_LABEL[gift.minTier]}`);
+      onUnlockLikes();
+      return;
+    }
+    setSendingGiftId(giftId);
+    try {
+      const res = await sendMatchGift(activePartnerId, giftId);
+      setMessages(res.messages);
+      onRefreshMatches(res.bootstrap.matches);
+      setGiftsOpen(false);
+      if (giftId === 'dragon' || giftId === 'diamond') {
+        playPixelSfx('match');
+        emitPixelBurst('match', window.innerWidth * 0.55, window.innerHeight * 0.45, `${gift.name}! +${gift.likesBoost} ♥`);
+      } else {
+        playPixelSfx('coin');
+        emitPixelBurst('gift', window.innerWidth * 0.55, window.innerHeight * 0.5, gift.name);
+      }
+      triggerHaptic('success');
+      onToast(`Подарок «${gift.name}» отправлен! +${gift.likesBoost} к рангу партнёра`);
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : 'Не удалось отправить подарок');
+    } finally {
+      setSendingGiftId(null);
+    }
+  };
+
+  const handleShare = async () => {
+    if (!activePartnerId) return;
+    playPixelSfx('coin');
+    triggerHaptic('success');
+    const res = await shareMatchContact(activePartnerId);
+    onRefreshMatches(res.bootstrap.matches);
+    emitPixelBurst('like', window.innerWidth * 0.5, window.innerHeight * 0.3, 'Telegram открыт!');
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-6xl px-4 pb-28 pt-4 lg:px-8 lg:pb-24 lg:pt-6">
+      {/* Header & Pixel Segmented Toggle */}
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <PixelMascot mood="love" size={44} />
+          <div>
+            <h1 className="font-display text-2xl font-bold leading-tight sm:text-3xl">
+              Симпатии и чаты
+            </h1>
+            <p className="mt-0.5 text-sm text-[#5A557A] dark:text-[#B4AFD6]">
+              Входящие лайки, взаимные мэтчи и 2D пиксель-подарки
+            </p>
+          </div>
+        </div>
+
+        <div className="inline-flex rounded-2xl border-2 border-[#262144]/20 bg-white/80 p-1 shadow-[3px_3px_0px_rgba(17,16,30,0.2)] dark:border-[#3D3669] dark:bg-[#1B1930]">
+          <button
+            type="button"
+            onClick={() => {
+              playPixelSfx('tap');
+              setSubTab('likes');
+            }}
+            className={`min-h-[40px] rounded-xl px-4 font-pixel text-xs font-bold transition-colors whitespace-nowrap ${
+              subTab === 'likes'
+                ? 'bg-[#FF3E6C] text-white shadow-[2px_2px_0px_#11101E]'
+                : 'text-[#5A557A] hover:text-[#1D1A33] dark:text-[#B4AFD6] dark:hover:text-white'
+            }`}
+          >
+            Кто лайкнул ({incomingLikes.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playPixelSfx('tap');
+              setSubTab('matches');
+            }}
+            className={`min-h-[40px] rounded-xl px-4 font-pixel text-xs font-bold transition-colors whitespace-nowrap ${
+              subTab === 'matches'
+                ? 'bg-[#2CE8C6] text-[#11101E] shadow-[2px_2px_0px_#11101E]'
+                : 'text-[#5A557A] hover:text-[#1D1A33] dark:text-[#B4AFD6] dark:hover:text-white'
+            }`}
+          >
+            Мэтчи и чаты ({matches.length})
+          </button>
+        </div>
+      </div>
+
+      {subTab === 'likes' ? (
+        /* INCOMING LIKES GRID */
+        <div className="space-y-5">
+          {!likesUnlocked && incomingLikes.length > 0 && (
+            <div className="pixel-card flex flex-col items-start justify-between gap-4 rounded-2xl bg-[#FFFDF8] p-5 dark:bg-[#1B1930] sm:flex-row sm:items-center">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 font-pixel text-sm font-bold text-[#FF3E6C]">
+                  <Lock className="h-4 w-4" />
+                  <span>Тебе уже поставили лайк: {incomingLikes.length} чел.</span>
+                </div>
+                <p className="text-xs text-[#5A557A] dark:text-[#B4AFD6]">
+                  Подключи доступный тариф Lite за 99 ₽/мес (49 ⭐) или открой список разово за 15 ⭐ — и отвечай взаимностью.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onUnlockLikes}
+                className="pixel-btn h-11 shrink-0 rounded-xl bg-[#FF3E6C] px-5 font-pixel text-xs font-bold text-white whitespace-nowrap"
+              >
+                Открыть симпатии
+              </button>
+            </div>
+          )}
+
+          {incomingLikes.length === 0 ? (
+            <div className="pixel-card rounded-3xl bg-[#FFFDF8] px-6 py-14 text-center dark:bg-[#1B1930]">
+              <PixelMascot mood="happy" size={64} className="mx-auto" />
+              <h2 className="font-display mt-3 text-xl font-bold">Пока новых входящих лайков нет</h2>
+              <p className="mx-auto mt-1.5 max-w-sm text-sm text-[#5A557A] dark:text-[#B4AFD6]">
+                Крути Колесо Вайба, обнови статус-настроение или активируй Буст — новые симпатии появятся здесь!
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {incomingLikes.map((item) => {
+                const rank = getRankByLikes(item.profile.likesCount);
+                const frameCls = FRAME_CLASS[item.profile.cardFrame] || 'pixel-frame-classic';
+                return (
+                  <article
+                    key={item.profile.userId}
+                    className={`overflow-hidden rounded-3xl bg-[#FFFDF8] dark:bg-[#1B1930] ${frameCls}`}
+                  >
+                    <div className="relative aspect-[4/4.4] w-full">
+                      <ProfileMedia
+                        profile={item.profile}
+                        blurred={!likesUnlocked}
+                        className="h-full w-full"
+                      />
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#0D0B1A]/90 via-[#0D0B1A]/40 to-transparent" />
+
+                      {item.isSuperlike && (
+                        <div className="absolute left-3.5 top-3.5 inline-flex items-center gap-1 rounded-xl border-2 border-[#11101E] bg-[#38BDF8] px-2.5 py-1 font-pixel text-[11px] font-bold text-[#11101E] shadow-[2px_2px_0px_#11101E]">
+                          <PixelStar className="h-3.5 w-3.5" />
+                          Суперлайк
+                        </div>
+                      )}
+
+                      <div className="absolute inset-x-0 bottom-0 p-4 text-white">
+                        {likesUnlocked ? (
+                          <>
+                            <div className="flex items-center gap-1.5">
+                              <h3 className="font-display text-xl font-bold">
+                                {item.profile.name}, {item.profile.age}
+                              </h3>
+                              {item.profile.isVerified && (
+                                <ShieldCheck className="h-4 w-4 text-[#38BDF8]" />
+                              )}
+                            </div>
+                            <div className="mt-0.5 text-xs text-white/85">
+                              {item.profile.city} · {rank.name} · {item.profile.heightCm} см
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="font-display text-xl font-bold">Скрытая анкета</div>
+                            <div className="mt-0.5 text-xs text-white/80">
+                              {item.profile.city} · {item.profile.zodiac}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 p-4">
+                      {item.message && (
+                        <p className="rounded-xl border border-[#262144]/15 bg-[#FFF6E8] px-3 py-2 text-xs italic leading-relaxed text-[#423D5E] dark:border-[#3D3669] dark:bg-[#141226] dark:text-[#D5D1EC]">
+                          «{likesUnlocked ? item.message : 'Личное сообщение скрыто до открытия'}»
+                        </p>
+                      )}
+
+                      {likesUnlocked ? (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            disabled={busyId === item.profile.userId}
+                            onClick={async () => {
+                              setBusyId(item.profile.userId);
+                              playPixelSfx('skip');
+                              try {
+                                await onRespondIncoming(item.profile.userId, 'skip');
+                              } finally {
+                                setBusyId(null);
+                              }
+                            }}
+                            className="pixel-btn inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-white font-pixel text-xs font-bold text-[#1D1A33] dark:bg-[#272446] dark:text-white"
+                          >
+                            <X className="h-4 w-4" />
+                            Скрыть
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === item.profile.userId}
+                            onClick={async () => {
+                              setBusyId(item.profile.userId);
+                              playPixelSfx('match');
+                              try {
+                                await onRespondIncoming(item.profile.userId, 'like');
+                                setSubTab('matches');
+                                setActivePartnerId(item.profile.userId);
+                              } finally {
+                                setBusyId(null);
+                              }
+                            }}
+                            className="pixel-btn inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-[#FF3E6C] font-pixel text-xs font-bold text-white"
+                          >
+                            <PixelHeart className="h-4 w-4" />
+                            Взаимно
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={onUnlockLikes}
+                          className="pixel-btn h-11 w-full rounded-xl bg-[#FFD147] font-pixel text-xs font-bold text-[#11101E]"
+                        >
+                          Открыть с Lite (99 ₽)
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        /* MATCHES & DIRECT CHAT WITH PIXEL GIFTS */
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[310px_minmax(0,1fr)]">
+          {/* Matches List */}
+          <div
+            className={`pixel-card overflow-hidden rounded-3xl bg-[#FFFDF8] dark:bg-[#1B1930] ${
+              activeMatch ? 'hidden lg:block' : 'block'
+            }`}
+          >
+            <div className="border-b-2 border-[#262144]/15 px-5 py-3.5 font-pixel text-xs font-bold text-[#5A557A] dark:border-[#3D3669] dark:text-[#B4AFD6]">
+              Твои мэтчи ({matches.length})
+            </div>
+            {matches.length === 0 ? (
+              <div className="p-8 text-center text-sm text-[#5A557A] dark:text-[#B4AFD6]">
+                Пока мэтчей нет — свайпай в ленте или отправляй Тайный лайк в Анонимных комнатах!
+              </div>
+            ) : (
+              <div className="divide-y-2 divide-[#262144]/10 dark:divide-[#3D3669]/60">
+                {matches.map((m) => {
+                  const selected = m.profile.userId === activePartnerId;
+                  return (
+                    <button
+                      key={m.matchId}
+                      type="button"
+                      onClick={() => {
+                        playPixelSfx('tap');
+                        setActivePartnerId(m.profile.userId);
+                        setGiftsOpen(false);
+                      }}
+                      className={`flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors ${
+                        selected
+                          ? 'bg-[#FF3E6C]/12 dark:bg-[#FF3E6C]/20'
+                          : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <ProfileMedia
+                        profile={m.profile}
+                        compact
+                        className="h-12 w-12 shrink-0 rounded-xl border-2 border-[#11101E]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-pixel text-sm font-bold">
+                            {m.profile.name}, {m.profile.age}
+                          </span>
+                          <span className="font-pixel text-[10px] font-bold text-[#A78BFA]">
+                            {m.source === 'blind' ? 'Искра' : m.source === 'room' ? 'Комната' : 'Лента'}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-[#5A557A] dark:text-[#B4AFD6]">
+                          {m.lastMessage || 'Напиши первое сообщение...'}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Active Match Chat */}
+          <div
+            className={`pixel-card flex h-[calc(100vh-240px)] min-h-[470px] max-h-[680px] flex-col overflow-hidden rounded-3xl bg-[#FFFDF8] dark:bg-[#1B1930] ${
+              activeMatch ? 'flex' : 'hidden lg:flex'
+            }`}
+          >
+            {activeMatch ? (
+              <>
+                <div className="flex items-center justify-between gap-3 border-b-2 border-[#262144]/15 px-4 py-3.5 dark:border-[#3D3669] sm:px-5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setActivePartnerId(null)}
+                      aria-label="Назад к списку мэтчей"
+                      className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#262144]/20 text-[#5A557A] dark:border-[#3D3669] lg:hidden"
+                    >
+                      <ArrowLeft className="h-5 w-5" />
+                    </button>
+                    <ProfileMedia
+                      profile={activeMatch.profile}
+                      compact
+                      className="h-10 w-10 shrink-0 rounded-xl border-2 border-[#11101E]"
+                    />
+                    <div className="min-w-0">
+                      <div className="truncate font-pixel text-sm font-bold">
+                        {activeMatch.profile.name}, {activeMatch.profile.age}
+                      </div>
+                      <div className="text-xs text-[#5A557A] dark:text-[#B4AFD6]">
+                        {activeMatch.profile.city} · {activeMatch.profile.zodiac}
+                      </div>
+                    </div>
+                  </div>
+
+                  {activeMatch.bothShared ? (
+                    <a
+                      href={`https://t.me/${activeMatch.profile.username}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="pixel-btn inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#2CE8C6] px-3.5 font-pixel text-xs font-bold text-[#11101E] whitespace-nowrap"
+                    >
+                      <Check className="h-3.5 w-3.5" />@{activeMatch.profile.username}
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleShare()}
+                      className="pixel-btn inline-flex h-10 items-center gap-1.5 rounded-xl bg-white px-3.5 font-pixel text-xs font-bold text-[#1D1A33] dark:bg-[#272446] dark:text-white whitespace-nowrap"
+                    >
+                      <Link2 className="h-3.5 w-3.5 text-[#FF3E6C]" />
+                      Открыть Telegram
+                    </button>
+                  )}
+                </div>
+
+                {/* Chat Message Stream */}
+                <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
+                  {messages.length === 0 ? (
+                    <div className="flex h-full flex-col items-center justify-center text-center text-sm text-[#5A557A] dark:text-[#B4AFD6]">
+                      <MessageCircle className="mb-2 h-7 w-7 opacity-50" />
+                      <p>Взаимный мэтч! Отправь ледокол или яркий 2D пиксель-подарок.</p>
+                    </div>
+                  ) : (
+                    messages.map((msg) => {
+                      if (msg.isSystem) {
+                        return (
+                          <div
+                            key={msg.id}
+                            className="mx-auto max-w-md rounded-xl border-2 border-[#262144]/15 bg-[#FFF6E8] px-4 py-2 text-center text-xs font-medium text-[#5A557A] dark:border-[#3D3669] dark:bg-[#141226] dark:text-[#B4AFD6]"
+                          >
+                            {msg.text}
+                          </div>
+                        );
+                      }
+                      const isMine = msg.senderId === myUserId;
+                      const gift = msg.giftId
+                        ? PIXEL_GIFTS.find((g) => g.id === msg.giftId)
+                        : null;
+
+                      if (gift) {
+                        return (
+                          <div
+                            key={msg.id}
+                            className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
+                          >
+                            <div className="anim-pixel-pop max-w-[260px] rounded-2xl border-2 border-[#FFD147] bg-[#141226] p-3.5 text-white shadow-[3px_3px_0px_#11101E]">
+                              <div className="flex items-center gap-3">
+                                <div className="anim-pixel-bob flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-white/15 bg-white/10">
+                                  <PixelGiftSprite giftId={gift.id} className="h-8 w-8" />
+                                </div>
+                                <div>
+                                  <div className="font-pixel text-[10px] font-bold text-[#FFD147]">
+                                    ПИКСЕЛЬ-ПОДАРОК
+                                  </div>
+                                  <div className="font-pixel text-sm font-bold">{gift.name}</div>
+                                  <div className="text-[11px] text-[#2CE8C6]">
+                                    +{gift.likesBoost} к рангу · {gift.tagline}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div key={msg.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
+                          <div
+                            className={`max-w-[80%] rounded-2xl border-2 border-[#11101E] px-4 py-2.5 text-sm leading-relaxed shadow-[2px_2px_0px_rgba(17,16,30,0.45)] ${
+                              isMine
+                                ? 'rounded-br-sm bg-[#FF3E6C] text-white'
+                                : 'rounded-bl-sm bg-[#FFF6E8] text-[#1D1A33] dark:bg-[#272446] dark:text-[#F6F5FF]'
+                            }`}
+                          >
+                            {msg.text}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                  <div ref={endRef} />
+                </div>
+
+                {/* Expandable 2D Pixel Gifts Drawer */}
+                {giftsOpen && (
+                  <div
+                    data-testid="pixel-gifts-drawer"
+                    className="border-t-2 border-[#262144]/15 bg-[#FFF6E8] p-3.5 dark:border-[#3D3669] dark:bg-[#141226]"
+                  >
+                    <div className="mb-2.5 flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 font-pixel text-xs font-bold text-[#FF3E6C]">
+                        <PixelSparkle className="h-3.5 w-3.5" />
+                        Выбери 2D пиксель-подарок (добавляет лайки к рангу!)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setGiftsOpen(false)}
+                        className="text-xs font-bold text-[#5A557A] hover:text-[#1D1A33] dark:text-[#B4AFD6]"
+                      >
+                        Скрыть
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {PIXEL_GIFTS.map((gift) => {
+                        const unlocked = canUseTierItem(myTier, gift.minTier);
+                        return (
+                          <button
+                            key={gift.id}
+                            type="button"
+                            disabled={sendingGiftId === gift.id}
+                            onClick={() => void handleSendGift(gift.id)}
+                            className={`flex flex-col items-center rounded-xl border-2 p-2.5 text-center transition-transform active:scale-95 ${
+                              unlocked
+                                ? 'border-[#262144]/25 bg-white hover:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#1B1930]'
+                                : 'border-dashed border-[#262144]/20 bg-black/[0.03] opacity-75 dark:border-[#3D3669] dark:bg-white/[0.03]'
+                            }`}
+                          >
+                            <div className="relative">
+                              <PixelGiftSprite giftId={gift.id} className="h-8 w-8" />
+                              {!unlocked && (
+                                <Lock className="absolute -right-2 -top-1 h-3.5 w-3.5 text-[#FFD147]" />
+                              )}
+                            </div>
+                            <span className="mt-1.5 font-pixel text-[11px] font-bold leading-tight">
+                              {gift.name}
+                            </span>
+                            <span className="mt-0.5 text-[10px] font-semibold text-[#5A557A] dark:text-[#B4AFD6]">
+                              +{gift.likesBoost} ♥ · {TIER_LABEL[gift.minTier]}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Chat Composer */}
+                <form
+                  onSubmit={(e) => void handleSend(e)}
+                  className="flex items-center gap-2 border-t-2 border-[#262144]/15 px-4 py-3 dark:border-[#3D3669]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playPixelSfx('tap');
+                      setGiftsOpen((v) => !v);
+                    }}
+                    aria-label="Открыть пиксель-подарки"
+                    title="2D пиксель-подарки"
+                    className={`pixel-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                      giftsOpen
+                        ? 'bg-[#FFD147] text-[#11101E]'
+                        : 'bg-white text-[#FF3E6C] dark:bg-[#272446]'
+                    }`}
+                  >
+                    <Gift className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleSend(
+                        undefined,
+                        ICEBREAKERS[Math.floor(Math.random() * ICEBREAKERS.length)]
+                      )
+                    }
+                    aria-label="Отправить ледокол"
+                    title="Случайный ледокол"
+                    className="pixel-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-[#A78BFA] dark:bg-[#272446]"
+                  >
+                    <PixelDice className="h-5 w-5" />
+                  </button>
+                  <input
+                    type="text"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    placeholder={`Написать ${activeMatch.profile.name}...`}
+                    aria-label="Сообщение мэтчу"
+                    className="h-11 flex-1 rounded-xl border-2 border-[#262144]/20 bg-[#FFF6E8] px-4 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!draft.trim() || sending}
+                    aria-label="Отправить"
+                    className="pixel-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FF3E6C] text-white disabled:opacity-45"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </form>
+              </>
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-sm text-[#5A557A] dark:text-[#B4AFD6]">
+                Выбери мэтч слева, чтобы начать диалог или отправить пиксель-подарок.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
