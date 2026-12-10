@@ -190,12 +190,9 @@ def main_menu() -> ReplyKeyboardMarkup:
         rows.append([KeyboardButton(text="✨ Открыть Mini App", web_app=WebAppInfo(url=WEBAPP_URL))])
     rows.extend(
         [
-            [KeyboardButton(text="🔥 Анкеты"), KeyboardButton(text="📝 Посты")],
-            [KeyboardButton(text="🎭 Анонимный чат"), KeyboardButton(text="🎮 Мини-игры")],
-            [KeyboardButton(text="🔮 Нумеролог"), KeyboardButton(text="💬 Комнаты")],
-            [KeyboardButton(text="💞 Мэтчи"), KeyboardButton(text="💌 Кто лайкнул")],
-            [KeyboardButton(text="👤 Профиль"), KeyboardButton(text="🏆 Ранги")],
-            [KeyboardButton(text="🎁 Пригласить"), KeyboardButton(text="📊 Статистика")],
+            [KeyboardButton(text="🔥 Анкеты"), KeyboardButton(text="💌 Кто лайкнул")],
+            [KeyboardButton(text="💞 Мэтчи"), KeyboardButton(text="🎭 Анонимный чат")],
+            [KeyboardButton(text="📝 Посты"), KeyboardButton(text="🎮 Мини-игры"), KeyboardButton(text="👤 Профиль")],
         ]
     )
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
@@ -233,39 +230,43 @@ async def _notify_streak(message: Message, user_id: int) -> None:
 
 def _profile_keyboard(user: dict | None = None) -> InlineKeyboardMarkup:
     stars_bal = db.get_stars_balance(user["user_id"]) if user else 50
-    rows = [
+    rows: list[list[InlineKeyboardButton]] = []
+    if WEBAPP_URL.startswith("https://"):
+        rows.append([InlineKeyboardButton(text="✨ Открыть Mini App", web_app=WebAppInfo(url=WEBAPP_URL))])
+    rows.extend(
         [
-            InlineKeyboardButton(text=f"⚡ Тарифы и Stars ({stars_bal} ⭐)", callback_data="open_plans"),
-        ],
-        [
-            InlineKeyboardButton(text="✏️ Редактировать", callback_data="edit_menu"),
-            InlineKeyboardButton(text="⚙️ Фильтры", callback_data="filter_menu"),
-        ],
-        [
-            InlineKeyboardButton(text="😎 Вайб-статус", callback_data="set_mood_menu"),
-            InlineKeyboardButton(text="🖼 Рамка анкеты", callback_data="set_frame_menu"),
-        ],
-        [
-            InlineKeyboardButton(text="✨ Параметры (рост/вес/привычки)", callback_data="details_menu"),
-        ],
-        [
-            InlineKeyboardButton(text="🎮 Мини-игры", callback_data="open_games"),
-            InlineKeyboardButton(text="🎰 Колесо Вайба", callback_data="open_wheel"),
-        ],
-        [
-            InlineKeyboardButton(text="🏆 Ранг и топ", callback_data="ranks_inline"),
-            InlineKeyboardButton(text="🔮 Нумеролог Аркадий", callback_data="open_numerology"),
-        ],
-        [
-            InlineKeyboardButton(text="✅ Верификация", callback_data="start_verify"),
-            InlineKeyboardButton(text="⏸ Скрыть / Показать", callback_data="toggle_active"),
-        ],
-    ]
+            [
+                InlineKeyboardButton(text=f"⚡ Тарифы и Stars ({stars_bal} ⭐)", callback_data="open_plans"),
+            ],
+            [
+                InlineKeyboardButton(text="✏️ Редактировать", callback_data="edit_menu"),
+                InlineKeyboardButton(text="⚙️ Фильтры", callback_data="filter_menu"),
+            ],
+            [
+                InlineKeyboardButton(text="✨ Детали, статус и рамки", callback_data="details_menu"),
+            ],
+            [
+                InlineKeyboardButton(text="🎮 Мини-игры", callback_data="open_games"),
+                InlineKeyboardButton(text="🎰 Колесо Вайба", callback_data="open_wheel"),
+            ],
+            [
+                InlineKeyboardButton(text="🏆 Ранги", callback_data="ranks_inline"),
+                InlineKeyboardButton(text="🎁 Пригласить", callback_data="open_invite"),
+                InlineKeyboardButton(text="📊 Статистика", callback_data="open_stats"),
+            ],
+            [
+                InlineKeyboardButton(text="🔮 Нумеролог", callback_data="open_numerology"),
+                InlineKeyboardButton(text="💬 Комнаты", callback_data="rooms_menu"),
+            ],
+            [
+                InlineKeyboardButton(text="✅ Верификация", callback_data="start_verify"),
+                InlineKeyboardButton(text="⏸ Скрыть / Показать", callback_data="toggle_active"),
+            ],
+        ]
+    )
     if user and user["subscription_tier"] == "premium":
         inc_label = "🕶 Невидимка: ВКЛ" if user["is_incognito"] else "🕶 Невидимка: ВЫКЛ"
         rows.append([InlineKeyboardButton(text=inc_label, callback_data="toggle_incognito")])
-    if WEBAPP_URL.startswith("https://"):
-        rows.append([InlineKeyboardButton(text="✨ Открыть Mini App", web_app=WebAppInfo(url=WEBAPP_URL))])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -472,6 +473,13 @@ async def cmd_cancel(message: Message, state: FSMContext) -> None:
     await message.answer(note, reply_markup=main_menu())
 
 
+@dp.callback_query(F.data == "cancel_reg", StateFilter("*"))
+async def cb_cancel_reg(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await _edit_or_send(cb, "Регистрация отменена. Нажми /start, когда будешь готов(а) создать анкету.")
+    await cb.answer("Отменено")
+
+
 @dp.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext) -> None:
     await state.clear()
@@ -489,30 +497,37 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
     user = db.get_user(uid)
     if user:
         await _notify_streak(message, uid)
-        inline = (
-            InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [InlineKeyboardButton(text="✨ Открыть красивый Mini App", web_app=WebAppInfo(url=WEBAPP_URL))]
-                ]
-            )
-            if WEBAPP_URL.startswith("https://")
-            else None
-        )
         await message.answer(
             f"⚡ С возвращением в <b>MogVibe</b>, {utils.esc(user['name'])}!\n"
             "Листай анкеты в боте или запускай Mini App с карточками, темами, рангами и анонимным чатом.",
             reply_markup=main_menu(),
         )
-        if inline:
-            await message.answer("Запуск визуального приложения в 1 клик:", reply_markup=inline)
+        if WEBAPP_URL.startswith("https://"):
+            inline = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="✨ Открыть Mini App", web_app=WebAppInfo(url=WEBAPP_URL))],
+                    [InlineKeyboardButton(text="🔥 Смотреть анкеты", callback_data="go_feed")],
+                ]
+            )
+            await message.answer("Быстрый старт в 1 клик:", reply_markup=inline)
         return
 
     if referrer_id:
         await state.update_data(referrer_id=referrer_id)
     await state.set_state(RegState.name)
+    welcome_kb = (
+        InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="✨ Открыть Mini App", web_app=WebAppInfo(url=WEBAPP_URL))]
+            ]
+        )
+        if WEBAPP_URL.startswith("https://")
+        else None
+    )
     await message.answer(
         "⚡ Привет! Добро пожаловать в <b>MogVibe</b>.\n"
-        "За минуту соберём твою анкету для бота и Mini App.\n\nКак тебя зовут?"
+        "За минуту соберём твою анкету для бота и Mini App.\n\nКак тебя зовут?",
+        reply_markup=welcome_kb,
     )
 
 
@@ -543,7 +558,8 @@ async def reg_age(message: Message, state: FSMContext) -> None:
             [
                 InlineKeyboardButton(text="Парень", callback_data="gender:m"),
                 InlineKeyboardButton(text="Девушка", callback_data="gender:f"),
-            ]
+            ],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="cancel_reg")],
         ]
     )
     await message.answer("Твой пол:", reply_markup=kb)
@@ -559,7 +575,8 @@ async def reg_gender(cb: CallbackQuery, state: FSMContext) -> None:
                 InlineKeyboardButton(text="Парней", callback_data="look:m"),
                 InlineKeyboardButton(text="Девушек", callback_data="look:f"),
                 InlineKeyboardButton(text="Всех", callback_data="look:all"),
-            ]
+            ],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="cancel_reg")],
         ]
     )
     await cb.message.edit_text("Кого ищешь?", reply_markup=kb)
@@ -570,12 +587,12 @@ async def reg_gender(cb: CallbackQuery, state: FSMContext) -> None:
 async def reg_look(cb: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(look_for=cb.data.split(":")[1])
     await state.set_state(RegState.goal)
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text=label, callback_data=f"goal:{key}")]
-            for key, label in GOALS.items()
-        ]
-    )
+    rows = [
+        [InlineKeyboardButton(text=label, callback_data=f"goal:{key}")]
+        for key, label in GOALS.items()
+    ]
+    rows.append([InlineKeyboardButton(text="❌ Отмена", callback_data="cancel_reg")])
+    kb = InlineKeyboardMarkup(inline_keyboard=rows)
     await cb.message.edit_text("Цель знакомства:", reply_markup=kb)
     await cb.answer()
 
@@ -589,6 +606,7 @@ async def reg_goal(cb: CallbackQuery, state: FSMContext) -> None:
         for key, label in TOPICS
         if key != "all"
     ]
+    rows.append([InlineKeyboardButton(text="❌ Отмена", callback_data="cancel_reg")])
     await cb.message.edit_text("Выбери главную тематику (вайб-комнату):", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
     await cb.answer()
 
@@ -689,12 +707,13 @@ async def show_candidate(target_msg: Message, user_id: int, cand=None) -> None:
     if cand is None:
         cand = db.get_next_candidate(user_id)
     if not cand:
-        kb = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [InlineKeyboardButton(text="⚙️ Настроить фильтры", callback_data="filter_menu")],
-                [InlineKeyboardButton(text="🎭 Пойти в анонимный чат", callback_data="go_blind")],
-            ]
-        )
+        rows = [
+            [InlineKeyboardButton(text="⚙️ Настроить фильтры", callback_data="filter_menu")],
+            [InlineKeyboardButton(text="🎭 Пойти в анонимный чат", callback_data="go_blind")],
+        ]
+        if WEBAPP_URL.startswith("https://"):
+            rows.append([InlineKeyboardButton(text="✨ Открыть Mini App", web_app=WebAppInfo(url=WEBAPP_URL))])
+        kb = InlineKeyboardMarkup(inline_keyboard=rows)
         await target_msg.answer(
             "Пока подходящих анкет нет.\nПопробуй расширить фильтры или загляни в анонимный чат «Искра»!",
             reply_markup=kb,
@@ -739,27 +758,27 @@ async def cb_go_feed(cb: CallbackQuery) -> None:
 
 
 async def _notify_match(bot: Bot, target_msg: Message, me_id: int, target_id: int) -> None:
-    kb_me = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="💬 Написать анонимно", callback_data=f"chat:{target_id}")],
-            [InlineKeyboardButton(text="🔗 Обменяться контактами", callback_data=f"share:{target_id}")],
+    def _match_kb(other_id: int) -> InlineKeyboardMarkup:
+        rows = [
+            [
+                InlineKeyboardButton(text="💬 Написать анонимно", callback_data=f"chat:{other_id}"),
+                InlineKeyboardButton(text="🎁 Подарок", callback_data=f"gifts_menu:{other_id}"),
+            ],
+            [InlineKeyboardButton(text="🔗 Обменяться контактами", callback_data=f"share:{other_id}")],
         ]
-    )
-    kb_them = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="💬 Написать анонимно", callback_data=f"chat:{me_id}")],
-            [InlineKeyboardButton(text="🔗 Обменяться контактами", callback_data=f"share:{me_id}")],
-        ]
-    )
+        if WEBAPP_URL.startswith("https://"):
+            rows.append([InlineKeyboardButton(text="✨ Открыть Mini App", web_app=WebAppInfo(url=WEBAPP_URL))])
+        return InlineKeyboardMarkup(inline_keyboard=rows)
+
     await target_msg.answer(
         f"⚡ <b>Взаимный вайб!</b>\n💡 Ледокол: <i>{utils.esc(random.choice(ICEBREAKERS))}</i>",
-        reply_markup=kb_me,
+        reply_markup=_match_kb(target_id),
     )
     await utils.safe_send_message(
         bot,
         target_id,
         "⚡ <b>Взаимный вайб!</b> У тебя новый мэтч в MogVibe.",
-        reply_markup=kb_them,
+        reply_markup=_match_kb(me_id),
     )
 
 
@@ -814,7 +833,10 @@ async def _send_incoming_likes_cards(target_msg: Message, uid: int) -> None:
     likes = db.get_incoming_likes(uid)
     if not likes:
         kb = InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text="🚀 Буст анкеты — 25 ⭐", callback_data="buy:boost")]]
+            inline_keyboard=[
+                [InlineKeyboardButton(text="🚀 Буст анкеты — 25 ⭐", callback_data="buy:boost")],
+                [InlineKeyboardButton(text="🔥 К анкетам", callback_data="go_feed")],
+            ]
         )
         await target_msg.answer(
             "💌 Пока входящих лайков нет.\nВключи буст или заполни параметры профиля, чтобы набрать больше лайков!",
@@ -856,7 +878,10 @@ async def who_liked(message: Message) -> None:
     db.log_event(uid, "paywall_viewed", "who_liked")
     if not likes:
         kb = InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text="🚀 Буст анкеты — 25 ⭐", callback_data="buy:boost")]]
+            inline_keyboard=[
+                [InlineKeyboardButton(text="🚀 Буст анкеты — 25 ⭐", callback_data="buy:boost")],
+                [InlineKeyboardButton(text="🔥 К анкетам", callback_data="go_feed")],
+            ]
         )
         await message.answer(
             "💌 Пока входящих лайков нет.\nВключи буст или заполни параметры профиля, чтобы набрать больше лайков!",
@@ -931,13 +956,19 @@ async def cb_open_invite(cb: CallbackQuery) -> None:
     await _send_invite_card(cb.bot, cb.message, cb.from_user.id)
 
 
-@dp.message(Command("stats"))
-@dp.message(F.text == "📊 Статистика")
-async def my_stats(message: Message) -> None:
-    s = db.get_user_stats(message.from_user.id)
+async def _send_stats_card(target_msg: Message, user_id: int) -> None:
+    s = db.get_user_stats(user_id)
     _, rname, _, _ = utils.get_rank_by_likes(s["likes_in"])
     left_str = "Безлимит" if s["limit"] >= 9000 else f"{max(0, s['limit'] - s['today'])}/{s['limit']}"
-    await message.answer(
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🔥 К анкетам", callback_data="go_feed"),
+                InlineKeyboardButton(text="⚡ Тарифы", callback_data="open_plans"),
+            ]
+        ]
+    )
+    await target_msg.answer(
         "<b>Твоя статистика в MogVibe</b>\n"
         "────────────\n"
         f"• Ранг: <b>{rname}</b> · Тариф: <b>{utils.TIER_LABELS.get(s['tier'], 'Free')}</b>\n"
@@ -945,8 +976,21 @@ async def my_stats(message: Message) -> None:
         f"• Входящих лайков: <b>{s['likes_in']}</b>\n"
         f"• Мэтчей: <b>{s['matches']}</b>\n"
         f"• Свайпов сегодня: <b>{left_str}</b>\n"
-        f"• Друзей: <b>{s['referrals']}</b> · 🔥 Стрик: <b>{s['streak']} дн.</b>"
+        f"• Друзей: <b>{s['referrals']}</b> · 🔥 Стрик: <b>{s['streak']} дн.</b>",
+        reply_markup=kb,
     )
+
+
+@dp.message(Command("stats"))
+@dp.message(F.text == "📊 Статистика")
+async def my_stats(message: Message) -> None:
+    await _send_stats_card(message, message.from_user.id)
+
+
+@dp.callback_query(F.data == "open_stats")
+async def cb_open_stats(cb: CallbackQuery) -> None:
+    await cb.answer()
+    await _send_stats_card(cb.message, cb.from_user.id)
 
 
 # ── Profile, Quick Edit, Extended Filters, Details ───────────────────────────
@@ -2049,7 +2093,18 @@ async def send_likemsg(message: Message, state: FSMContext) -> None:
 async def my_matches(message: Message) -> None:
     matches = db.get_matches(message.from_user.id)
     if not matches:
-        await message.answer("Пока нет мэтчей — ставь ❤️ в ленте или знакомься в «Искре»!")
+        rows = [
+            [
+                InlineKeyboardButton(text="🔥 Смотреть анкеты", callback_data="go_feed"),
+                InlineKeyboardButton(text="🎭 Анонимный чат", callback_data="go_blind"),
+            ]
+        ]
+        if WEBAPP_URL.startswith("https://"):
+            rows.append([InlineKeyboardButton(text="✨ Открыть Mini App", web_app=WebAppInfo(url=WEBAPP_URL))])
+        await message.answer(
+            "Пока нет мэтчей — ставь ❤️ в ленте или знакомься в «Искре»!",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
         return
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
@@ -2629,7 +2684,12 @@ async def _send_posts_feed(target_msg: Message, uid: int) -> None:
                         InlineKeyboardButton(text=f"🎭 Аноним 10⭐ #{idx}", callback_data=f"post_anon:{p['id']}"),
                     ]
                 )
-    rows.append([InlineKeyboardButton(text="🔄 Обновить ленту", callback_data="posts_refresh")])
+    rows.append(
+        [
+            InlineKeyboardButton(text="🔄 Обновить ленту", callback_data="posts_refresh"),
+            InlineKeyboardButton(text="🔥 К анкетам", callback_data="go_feed"),
+        ]
+    )
     await target_msg.answer("\n".join(lines)[:3900], reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
 
