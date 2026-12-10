@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { Lock, MapPin, Plane, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import type { LookFor, SubscriptionTier, TopicKey, UserFilters } from '../types';
 import {
   DRINKING_OPTIONS,
   SMOKING_OPTIONS,
+  TELEPORT_CITIES,
   TOPICS,
   ZODIAC_SIGNS,
   canAccessFeature,
@@ -24,6 +25,8 @@ const DEFAULT_FILTERS: UserFilters = {
   minAge: 18,
   maxAge: 40,
   cityOnly: false,
+  maxDistanceKm: 250,
+  searchCity: '',
   topic: 'all',
   minHeight: 145,
   maxHeight: 215,
@@ -53,6 +56,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
   if (!open) return null;
 
   const hasAdvanced = canAccessFeature(tier, 'advanced_filters');
+  const hasCityTeleport = canAccessFeature(tier, 'city_teleport');
 
   const handleSave = async () => {
     setSaving(true);
@@ -112,7 +116,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
           {/* Basic Filters */}
           <section className="space-y-4">
             <div className="font-pixel text-xs font-bold text-[#2CE8C6]">
-              Базовые параметры
+              Базовые параметры и расстояние
             </div>
 
             {/* Gender */}
@@ -143,6 +147,135 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Distance Radius Slider (Available to all users) */}
+            <div className="rounded-2xl border-2 border-[#262144]/15 bg-[#FFF2DE] p-4 dark:border-[#3D3669] dark:bg-[#141226]">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="filter-distance"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold"
+                >
+                  <MapPin className="h-3.5 w-3.5 text-[#FF3E6C]" />
+                  Поиск по расстоянию
+                </label>
+                <span
+                  data-testid="filter-distance-label"
+                  className="font-mono-num rounded-lg bg-[#FF3E6C]/15 px-2 py-0.5 text-xs font-bold text-[#FF3E6C]"
+                >
+                  {draft.maxDistanceKm >= 250 ? 'Вся страна (250+ км)' : `до ${draft.maxDistanceKm} км`}
+                </span>
+              </div>
+              <input
+                id="filter-distance"
+                data-testid="filter-distance-slider"
+                type="range"
+                min={5}
+                max={250}
+                step={5}
+                value={draft.maxDistanceKm}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, maxDistanceKm: Number(e.target.value) || 250 }))
+                }
+                className="h-2 w-full cursor-pointer accent-[#FF3E6C]"
+              />
+              <div className="mt-1.5 flex justify-between font-mono-num text-[10px] text-[#5A557A] dark:text-[#B4AFD6]">
+                <span>5 км</span>
+                <span>25 км</span>
+                <span>50 км</span>
+                <span>100 км</span>
+                <span>250+ км</span>
+              </div>
+            </div>
+
+            {/* City Teleport (Passport) — Lite+ subscription feature */}
+            <div className="rounded-2xl border-2 border-[#38BDF8]/35 bg-gradient-to-br from-[#38BDF8]/10 via-transparent to-[#A78BFA]/10 p-4 dark:border-[#38BDF8]/40">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-pixel text-xs font-bold text-[#38BDF8]">
+                  <Plane className="h-3.5 w-3.5" />
+                  Телепорт города (Passport)
+                </span>
+                {!hasCityTeleport ? (
+                  <button
+                    type="button"
+                    data-testid="filter-teleport-paywall"
+                    onClick={() => {
+                      playPixelSfx('tap');
+                      onClose();
+                      onOpenPaywall();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#FF3E6C] px-2.5 py-1 font-pixel text-[11px] font-bold text-white whitespace-nowrap"
+                  >
+                    <Lock className="h-3 w-3" />
+                    С тарифа Lite (99 ₽)
+                  </button>
+                ) : (
+                  <span className="font-pixel text-[11px] font-bold text-[#2CE8C6]">
+                    {draft.searchCity ? `✈ ${draft.searchCity}` : 'Активен'}
+                  </span>
+                )}
+              </div>
+
+              <p className="mb-3 text-xs text-[#5A557A] dark:text-[#B4AFD6]">
+                Ищи людей в любом другом городе — перед поездкой, отпуском или просто ради нового вайба.
+              </p>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playPixelSfx('tap');
+                    setDraft((d) => ({ ...d, searchCity: '' }));
+                  }}
+                  className={`min-h-[34px] rounded-xl border-2 px-2.5 text-xs font-semibold transition-all ${
+                    !draft.searchCity
+                      ? 'border-[#11101E] bg-[#2CE8C6] text-[#11101E] shadow-[2px_2px_0px_#11101E]'
+                      : 'border-[#262144]/15 bg-white text-[#5A557A] dark:border-[#3D3669] dark:bg-[#141226] dark:text-[#C5C0E6]'
+                  }`}
+                >
+                  Текущий город
+                </button>
+                {TELEPORT_CITIES.map((cityName) => {
+                  const selected = draft.searchCity.toLowerCase() === cityName.toLowerCase();
+                  return (
+                    <button
+                      key={cityName}
+                      type="button"
+                      data-testid={`teleport-city-${cityName}`}
+                      onClick={() => {
+                        if (!hasCityTeleport) {
+                          playPixelSfx('skip');
+                          onClose();
+                          onOpenPaywall();
+                          return;
+                        }
+                        playPixelSfx('coin');
+                        setDraft((d) => ({ ...d, searchCity: cityName, cityOnly: false }));
+                      }}
+                      className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border-2 px-2.5 text-xs font-semibold transition-all ${
+                        selected
+                          ? 'border-[#11101E] bg-[#38BDF8] text-[#11101E] shadow-[2px_2px_0px_#11101E]'
+                          : 'border-[#262144]/15 bg-white text-[#5A557A] hover:border-[#38BDF8] dark:border-[#3D3669] dark:bg-[#141226] dark:text-[#C5C0E6]'
+                      }`}
+                    >
+                      {!hasCityTeleport && <Lock className="h-3 w-3 opacity-60" />}
+                      {cityName}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {hasCityTeleport && (
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={draft.searchCity}
+                  onChange={(e) => setDraft((d) => ({ ...d, searchCity: e.target.value, cityOnly: false }))}
+                  placeholder="Или впиши любой город вручную..."
+                  aria-label="Город для телепорта"
+                  className="mt-2.5 h-10 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3 text-xs outline-none focus:border-[#38BDF8] dark:border-[#3D3669] dark:bg-[#141226]"
+                />
+              )}
             </div>
 
             {/* Age range */}
@@ -212,7 +345,13 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                 <input
                   type="checkbox"
                   checked={draft.cityOnly}
-                  onChange={(e) => setDraft((d) => ({ ...d, cityOnly: e.target.checked }))}
+                  onChange={(e) =>
+                    setDraft((d) => ({
+                      ...d,
+                      cityOnly: e.target.checked,
+                      searchCity: e.target.checked ? '' : d.searchCity,
+                    }))
+                  }
                   className="h-4 w-4 accent-[#FF3E6C]"
                 />
                 <span>Только мой город</span>

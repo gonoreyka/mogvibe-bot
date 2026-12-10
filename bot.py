@@ -81,6 +81,7 @@ STARS_PRODUCTS = {
     "boost": ("Буст анкеты (24ч)", "Твоя анкета будет показываться первой", 25),
     "superlikes": ("Пак 5 Суперлайков", "Выделяет твой лайк в топе уведомлений", 35),
     "likes": ("Кто меня лайкнул", "Показать всех, кто поставил тебе лайк", 15),
+    "stars_50": ("Пак +50 Telegram Stars", "Хватит на 5 анонимных лайков (10 ⭐ каждый)", 50),
 }
 
 ICEBREAKERS = [
@@ -100,6 +101,8 @@ MENU_TEXTS = {
     "✨ Открыть Mini App",
     "🔥 Анкеты",
     "🔥 Смотреть анкеты",
+    "📝 Посты",
+    "🎮 Мини-игры",
     "🎭 Анонимный чат",
     "🎭 Анонимное знакомство",
     "🎰 Колесо Вайба",
@@ -111,6 +114,7 @@ MENU_TEXTS = {
     "👤 Моя анкета",
     "🏆 Ранги",
     "🔮 Совместимость",
+    "🔮 Нумеролог",
     "🎁 Пригласить",
     "⚡ Подписки / Stars",
     "⚡ Буст / Stars",
@@ -171,17 +175,26 @@ class MoodState(StatesGroup):
     waiting_custom = State()
 
 
+class PostCreateState(StatesGroup):
+    waiting_text = State()
+
+
+class NumerologyState(StatesGroup):
+    waiting_birth_date = State()
+    waiting_partner_date = State()
+
+
 def main_menu() -> ReplyKeyboardMarkup:
     rows: list[list[KeyboardButton]] = []
     if WEBAPP_URL.startswith("https://"):
         rows.append([KeyboardButton(text="✨ Открыть Mini App", web_app=WebAppInfo(url=WEBAPP_URL))])
     rows.extend(
         [
-            [KeyboardButton(text="🔥 Анкеты"), KeyboardButton(text="🎭 Анонимный чат")],
-            [KeyboardButton(text="🎰 Колесо Вайба"), KeyboardButton(text="💬 Комнаты")],
+            [KeyboardButton(text="🔥 Анкеты"), KeyboardButton(text="📝 Посты")],
+            [KeyboardButton(text="🎭 Анонимный чат"), KeyboardButton(text="🎮 Мини-игры")],
+            [KeyboardButton(text="🔮 Нумеролог"), KeyboardButton(text="💬 Комнаты")],
             [KeyboardButton(text="💞 Мэтчи"), KeyboardButton(text="💌 Кто лайкнул")],
-            [KeyboardButton(text="🏆 Ранги"), KeyboardButton(text="⚡ Подписки / Stars")],
-            [KeyboardButton(text="👤 Профиль"), KeyboardButton(text="🔮 Совместимость")],
+            [KeyboardButton(text="👤 Профиль"), KeyboardButton(text="🏆 Ранги")],
             [KeyboardButton(text="🎁 Пригласить"), KeyboardButton(text="📊 Статистика")],
         ]
     )
@@ -219,7 +232,11 @@ async def _notify_streak(message: Message, user_id: int) -> None:
 
 
 def _profile_keyboard(user: dict | None = None) -> InlineKeyboardMarkup:
+    stars_bal = db.get_stars_balance(user["user_id"]) if user else 50
     rows = [
+        [
+            InlineKeyboardButton(text=f"⚡ Тарифы и Stars ({stars_bal} ⭐)", callback_data="open_plans"),
+        ],
         [
             InlineKeyboardButton(text="✏️ Редактировать", callback_data="edit_menu"),
             InlineKeyboardButton(text="⚙️ Фильтры", callback_data="filter_menu"),
@@ -232,14 +249,15 @@ def _profile_keyboard(user: dict | None = None) -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="✨ Параметры (рост/вес/привычки)", callback_data="details_menu"),
         ],
         [
+            InlineKeyboardButton(text="🎮 Мини-игры", callback_data="open_games"),
             InlineKeyboardButton(text="🎰 Колесо Вайба", callback_data="open_wheel"),
+        ],
+        [
             InlineKeyboardButton(text="🏆 Ранг и топ", callback_data="ranks_inline"),
+            InlineKeyboardButton(text="🔮 Нумеролог Аркадий", callback_data="open_numerology"),
         ],
         [
-            InlineKeyboardButton(text="🔮 Совместимость", callback_data="compat_inline"),
             InlineKeyboardButton(text="✅ Верификация", callback_data="start_verify"),
-        ],
-        [
             InlineKeyboardButton(text="⏸ Скрыть / Показать", callback_data="toggle_active"),
         ],
     ]
@@ -286,10 +304,16 @@ def _filter_text_and_kb(user_id: int) -> tuple[str, InlineKeyboardMarkup]:
     f_drinking = u["filter_drinking"] or "Не важно" if u else "Не важно"
     f_ver = "Да ✅" if (u and u["filter_verified_only"]) else "Все"
 
+    max_dist = u["filter_max_distance"] if u and "filter_max_distance" in u.keys() and u["filter_max_distance"] else 250
+    search_city = (u["filter_search_city"] or "") if u and "filter_search_city" in u.keys() else ""
+    dist_label = "Вся страна (250+ км)" if max_dist >= 250 else f"до {max_dist} км"
+    city_display = f"✈️ Телепорт: {utils.esc(search_city)}" if search_city else city_label
+
     text = (
         "<b>⚙️ Точные фильтры ленты</b>\n"
         "────────────\n"
-        f"• Возраст: <b>{min_age}–{max_age} лет</b> · Город: <b>{city_label}</b>\n"
+        f"• Возраст: <b>{min_age}–{max_age} лет</b> · Локация: <b>{city_display}</b>\n"
+        f"• Радиус поиска: <b>{dist_label}</b>\n"
         f"• Тематика: <b>{utils.esc(f_topic)}</b>\n"
         f"• Рост: <b>{min_h}–{max_h} см</b> · Вес: <b>{min_w}–{max_w} кг</b>\n"
         f"• Зодиак: <b>{utils.esc(f_zodiac)}</b>\n"
@@ -301,6 +325,10 @@ def _filter_text_and_kb(user_id: int) -> tuple[str, InlineKeyboardMarkup]:
             [
                 InlineKeyboardButton(text="🎂 Возраст", callback_data="fage_custom"),
                 InlineKeyboardButton(text=f"📍 {'Мой город' if city_only else 'Все города'}", callback_data="fcity_toggle"),
+            ],
+            [
+                InlineKeyboardButton(text="🧭 Радиус км", callback_data="fdist_menu"),
+                InlineKeyboardButton(text="✈️ Телепорт (Lite+)", callback_data="fteleport_menu"),
             ],
             [
                 InlineKeyboardButton(text="📏 Рост", callback_data="fheight_custom"),
@@ -680,6 +708,9 @@ async def show_candidate(target_msg: Message, user_id: int, cand=None) -> None:
                 InlineKeyboardButton(text="⭐", callback_data=f"swipe:superlike:{cand['user_id']}"),
                 InlineKeyboardButton(text="💌", callback_data=f"likemsg:{cand['user_id']}"),
                 InlineKeyboardButton(text="👎", callback_data=f"swipe:skip:{cand['user_id']}"),
+            ],
+            [
+                InlineKeyboardButton(text="🎭 Анонимный лайк · 10 ⭐", callback_data=f"anonlike:{cand['user_id']}"),
             ],
             [
                 InlineKeyboardButton(text="↩️ Назад", callback_data="undo_skip"),
@@ -1695,6 +1726,9 @@ async def on_payment(message: Message) -> None:
     elif payload == "stars:likes":
         db.unlock_incoming_likes(uid)
         await _send_incoming_likes_cards(message, uid)
+    elif payload == "stars:stars_50":
+        bal = db.add_stars_balance(uid, 50)
+        await message.answer(f"⭐ <b>+50 Telegram Stars зачислено!</b> Твой баланс: <b>{bal} ⭐</b> (хватит на 5 анонимных лайков).")
 
 
 # ── Matches, Match Chat & Pixel Gifts ────────────────────────────────────────
@@ -1745,12 +1779,142 @@ async def cb_gifts_menu(cb: CallbackQuery) -> None:
             pair = []
     if pair:
         rows.append(pair)
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="🎁 Telegram-подарки ⭐ (бот перешлёт)",
+                callback_data=f"tggifts_menu:{partner_id}:0",
+            )
+        ]
+    )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="🕶 Тайный Telegram-сюрприз (+10 ⭐)",
+                callback_data=f"tggifts_menu:{partner_id}:1",
+            )
+        ]
+    )
     rows.append([InlineKeyboardButton(text="⚡ Открыть все подарки", callback_data="open_plans")])
     await cb.message.answer(
-        "🎁 <b>Пиксель-подарки</b>\nКаждый подарок прилетает в чат и повышает ранг собеседника:",
+        "🎁 <b>Подарки и пересылка из Telegram</b>\n"
+        "Выбери 2D пиксель-подарок или настоящий Telegram-подарок за Stars — бот моментально перешлёт его получателю (обычно или анонимно в сюрприз-боксе):",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await cb.answer()
+
+
+@dp.callback_query(F.data.startswith("tggifts_menu:"))
+async def cb_tggifts_menu(cb: CallbackQuery) -> None:
+    parts = cb.data.split(":")
+    if len(parts) != 3 or not parts[1].isdigit():
+        await cb.answer()
+        return
+    partner_id = int(parts[1])
+    is_hidden = parts[2] == "1"
+    bal = db.get_stars_balance(cb.from_user.id)
+    rows: list[list[InlineKeyboardButton]] = []
+    for g in utils.TELEGRAM_STAR_GIFTS:
+        total = g["stars"] + (utils.HIDDEN_GIFT_STARS_COST if is_hidden else 0)
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{g['emoji']} {g['label']} · {total} ⭐ (+{g['likes_boost']} ♥)",
+                    callback_data=f"tggift_send:{partner_id}:{g['id']}:{1 if is_hidden else 0}",
+                )
+            ]
+        )
+    rows.append([InlineKeyboardButton(text="‹ Назад к подаркам", callback_data=f"gifts_menu:{partner_id}")])
+    mode_txt = "🕶 <b>Тайный режим</b> (отправитель скрыт в коробке до распаковки, +10 ⭐)" if is_hidden else "🎁 <b>Прямая пересылка через бота</b>"
+    await cb.message.answer(
+        f"🎁 <b>Telegram-подарки за Stars</b> · Баланс: <b>{bal} ⭐</b>\n{mode_txt}",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await cb.answer()
+
+
+@dp.callback_query(F.data.startswith("tggift_send:"))
+async def cb_tggift_send(cb: CallbackQuery) -> None:
+    parts = cb.data.split(":")
+    if len(parts) != 4 or not parts[1].isdigit():
+        await cb.answer()
+        return
+    partner_id = int(parts[1])
+    gift = utils.TELEGRAM_STAR_GIFTS_MAP.get(parts[2])
+    is_hidden = parts[3] == "1"
+    if not gift:
+        await cb.answer()
+        return
+    uid = cb.from_user.id
+    u = db.get_user(uid)
+    total_stars = gift["stars"] + (utils.HIDDEN_GIFT_STARS_COST if is_hidden else 0)
+    gift_label = f"{gift['emoji']} {gift['label']}"
+    res = db.send_special_gift_record(
+        sender_id=uid,
+        recipient_id=partner_id,
+        gift_id=gift["id"],
+        gift_name=gift_label,
+        likes_boost=gift["likes_boost"],
+        stars_cost=total_stars,
+        is_hidden=is_hidden,
+        is_tg_relay=True,
+    )
+    if not res["ok"]:
+        await cb.answer(f"Нужно {total_stars} ⭐ (у тебя {res['balance']} ⭐)", show_alert=True)
+        await _send_plans_menu(cb.message, uid)
+        return
+
+    sender_name = utils.esc(u["name"]) if u else "Участник MogVibe"
+    tg_caption = "Тайный сюрприз в MogVibe!" if is_hidden else f"Подарок от {sender_name} в MogVibe!"
+    await utils.safe_send_tg_gift(cb.bot, partner_id, gift["tg_gift_id"], tg_caption)
+
+    if is_hidden:
+        kb_unbox = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="🎁 Распаковать тайный сюрприз!", callback_data=f"unbox_gift:{res['gift_record_id']}")]
+            ]
+        )
+        await utils.safe_send_message(
+            cb.bot,
+            partner_id,
+            f"🎁 <b>Тебе прилетел Тайный Telegram-подарок!</b>\n"
+            f"Кто-то отправил тебе сюрприз через бота MogVibe (+{gift['likes_boost']} ♥ к рангу).\n"
+            "Нажми кнопку ниже, чтобы распаковать коробку и узнать отправителя:",
+            reply_markup=kb_unbox,
+        )
+    else:
+        await utils.safe_send_message(
+            cb.bot,
+            partner_id,
+            f"🎁 <b>{sender_name} переслал(а) тебе Telegram-подарок: {gift_label}!</b>\n"
+            f"Твой ранг вырос на <b>+{gift['likes_boost']} ♥</b>.",
+        )
+
+    await cb.answer(f"Отправлено! Осталось {res['balance']} ⭐")
+    await cb.message.answer(
+        f"✅ <b>Telegram-подарок {gift_label} передан боту и доставлен получателю!</b>\n"
+        f"Списано: <b>{total_stars} ⭐</b> · Остаток: <b>{res['balance']} ⭐</b>."
+    )
+
+
+@dp.callback_query(F.data.startswith("unbox_gift:"))
+async def cb_unbox_gift(cb: CallbackQuery) -> None:
+    gift_rec_id = cb.data.split(":", 1)[1]
+    res = db.unbox_gift_record(cb.from_user.id, gift_rec_id)
+    if not res:
+        await cb.answer("Подарок не найден или уже открыт", show_alert=True)
+        return
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass
+    note_line = f"\n💌 <i>«{utils.esc(res['note'])}»</i>" if res["note"] else ""
+    await cb.answer("🎁 Сюрприз распакован!")
+    await cb.message.answer(
+        f"🎉 <b>Сюрприз-бокс открыт!</b>\n"
+        f"Внутри: <b>{utils.esc(res['gift_name'])}</b>\n"
+        f"Отправитель: <b>{utils.esc(res['sender_name'])}</b>{note_line}"
+    )
 
 
 @dp.callback_query(F.data.startswith("gift_send:"))
@@ -2406,6 +2570,451 @@ async def cb_icebreaker(cb: CallbackQuery) -> None:
     await utils.safe_send_message(cb.bot, partner_id, text)
 
 
+# ── 10-Star Anonymous Like on Candidate Cards ────────────────────────────────
+
+
+@dp.callback_query(F.data.startswith("anonlike:"))
+async def cb_anon_like_card(cb: CallbackQuery) -> None:
+    target_id = int(cb.data.split(":", 1)[1])
+    uid = cb.from_user.id
+    res = db.send_anon_like_with_stars(uid, target_id)
+    if not res["ok"]:
+        await cb.answer(f"Нужно 10 ⭐ (у тебя {res['balance']} ⭐)", show_alert=True)
+        await _send_plans_menu(cb.message, uid)
+        return
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass
+    await cb.answer(f"🎭 Анонимный лайк отправлен! Осталось {res['balance']} ⭐")
+    await utils.safe_send_message(
+        cb.bot,
+        target_id,
+        "🎭 <b>Тебе пришёл Анонимный лайк за 10 ⭐!</b>\nКто-то тайно оценил твою анкету — загляни в «💌 Кто лайкнул».",
+    )
+    if res["matched"]:
+        await _notify_match(cb.bot, cb.message, uid, target_id)
+    else:
+        await cb.message.answer(f"🎭 <b>Анонимный лайк отправлен за 10 ⭐!</b> Остаток: <b>{res['balance']} ⭐</b>.")
+    await show_candidate(cb.message, uid)
+
+
+# ── Community Posts Feed (/posts) ────────────────────────────────────────────
+
+
+async def _send_posts_feed(target_msg: Message, uid: int) -> None:
+    posts = db.get_recent_posts(limit=6)
+    bal = db.get_stars_balance(uid)
+    lines = [
+        f"<b>📝 Лента постов MogVibe</b> · Баланс: <b>{bal} ⭐</b>",
+        "────────────",
+    ]
+    rows: list[list[InlineKeyboardButton]] = [
+        [InlineKeyboardButton(text="✍️ Написать свой пост", callback_data="post_new")]
+    ]
+    if not posts:
+        lines.append("<i>Постов пока нет — выложи первый и собери первые лайки!</i>")
+    else:
+        for idx, p in enumerate(posts, 1):
+            topic_name = utils.TOPICS_MAP.get(p["topic"], "Романтика")
+            lines.append(
+                f"{idx}. <b>{utils.esc(p['name'])}, {p['age']}</b> ({utils.esc(p['city'])} · {topic_name})\n"
+                f"   «{utils.esc(p['text'])}»\n"
+                f"   ❤️ {p['likes_count']} · 🎭 {p['anon_likes_count']}"
+            )
+            if idx <= 3:
+                rows.append(
+                    [
+                        InlineKeyboardButton(text=f"❤️ #{idx}", callback_data=f"post_like:{p['id']}"),
+                        InlineKeyboardButton(text=f"🎭 Аноним 10⭐ #{idx}", callback_data=f"post_anon:{p['id']}"),
+                    ]
+                )
+    rows.append([InlineKeyboardButton(text="🔄 Обновить ленту", callback_data="posts_refresh")])
+    await target_msg.answer("\n".join(lines)[:3900], reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@dp.message(Command("posts"))
+@dp.message(F.text == "📝 Посты")
+async def posts_cmd(message: Message) -> None:
+    if not db.get_user(message.from_user.id):
+        await message.answer("Сначала создай анкету через /start.")
+        return
+    await _send_posts_feed(message, message.from_user.id)
+
+
+@dp.callback_query(F.data == "posts_refresh")
+async def cb_posts_refresh(cb: CallbackQuery) -> None:
+    await cb.answer()
+    await _send_posts_feed(cb.message, cb.from_user.id)
+
+
+@dp.callback_query(F.data == "post_new")
+async def cb_post_new(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(PostCreateState.waiting_text)
+    await cb.message.answer("✍️ Напиши текст поста (до 280 символов) — он сразу появится в ленте бота и Mini App (или /cancel):")
+    await cb.answer()
+
+
+@dp.message(PostCreateState.waiting_text, F.text)
+async def post_create_input(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    txt = message.text.strip()[:280]
+    if len(txt) < 2:
+        await message.answer("Пост слишком короткий.")
+        return
+    u = db.get_user(message.from_user.id)
+    topic = (u["topic"] if u and u["topic"] else "romance")
+    db.create_post(message.from_user.id, topic, txt)
+    await message.answer("✅ <b>Пост опубликован в ленте!</b>")
+    await _send_posts_feed(message, message.from_user.id)
+
+
+@dp.callback_query(F.data.startswith("post_like:"))
+async def cb_post_like(cb: CallbackQuery) -> None:
+    post_id = cb.data.split(":", 1)[1]
+    uid = cb.from_user.id
+    res = db.like_post(uid, post_id, anonymous=False)
+    if not res["ok"]:
+        await cb.answer("Ты уже лайкнул(а) этот пост!", show_alert=True)
+        return
+    await cb.answer("❤️ Лайк поставлен!")
+    if res.get("matched") and res.get("author_id"):
+        await _notify_match(cb.bot, cb.message, uid, int(res["author_id"]))
+    await _send_posts_feed(cb.message, uid)
+
+
+@dp.callback_query(F.data.startswith("post_anon:"))
+async def cb_post_anon_like(cb: CallbackQuery) -> None:
+    post_id = cb.data.split(":", 1)[1]
+    uid = cb.from_user.id
+    res = db.like_post(uid, post_id, anonymous=True)
+    if not res["ok"]:
+        if res.get("error") == "no_stars":
+            await cb.answer(f"Нужно 10 ⭐ (у тебя {res.get('balance', 0)} ⭐)", show_alert=True)
+            await _send_plans_menu(cb.message, uid)
+        else:
+            await cb.answer("Ты уже отправил(а) анонимный лайк этому посту!", show_alert=True)
+        return
+    await cb.answer(f"🎭 Анонимный лайк отправлен (-10 ⭐)! Осталось {res['balance']} ⭐")
+    if res.get("author_id") and int(res["author_id"]) != uid:
+        await utils.safe_send_message(
+            cb.bot,
+            int(res["author_id"]),
+            "🎭 <b>Твоему посту поставили Анонимный лайк за 10 ⭐!</b> Загляни в «💌 Кто лайкнул».",
+        )
+    await _send_posts_feed(cb.message, uid)
+
+
+# ── Pixel Mini-Games (/games) ────────────────────────────────────────────────
+
+
+async def _send_games_hub(target_msg: Message, uid: int) -> None:
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="🤝 Дуэль Пар (Кооп-раунд)", callback_data="game_play:coop_duel")],
+            [InlineKeyboardButton(text="💘 Ловец Сердец (Быстрый раунд)", callback_data="game_play:catcher")],
+            [InlineKeyboardButton(text="⚡ Вайб-Блиц (Кто ты по вайбу?)", callback_data="game_play:blitz")],
+            [InlineKeyboardButton(text="🏆 Топ чемпионов мини-игр", callback_data="open_top_games")],
+            [InlineKeyboardButton(text="🎰 Колесо Вайба", callback_data="open_wheel")],
+        ]
+    )
+    await target_msg.answer(
+        "<b>🎮 Пиксельные Мини-игры и Топ MogVibe</b>\n"
+        "────────────\n"
+        "Играй соло или в <b>совместной «Дуэли Пар»</b> и попадай в <b>Топ чемпионов 🏆</b>!\n"
+        "До <b>3 наград в день</b>: бонусные свайпы, +лайки к рангу и бесплатные Telegram Stars ⭐.",
+        reply_markup=kb,
+    )
+
+
+async def _send_top_games(target_msg: Message) -> None:
+    rows = db.get_game_leaderboard(limit=10)
+    lines = ["<b>🏆 Топ чемпионов мини-игр MogVibe</b>", "────────────"]
+    if not rows:
+        lines.append("<i>Пока рекордов нет — сыграй первый раунд и займи #1!</i>")
+    else:
+        game_names = {
+            "coop_duel": "🤝 Дуэль Пар",
+            "heart_catcher": "💘 Ловец 2D",
+            "vibe_memory": "🃏 Пары",
+            "vibe_blitz": "⚡ Блиц",
+        }
+        for idx, r in enumerate(rows, 1):
+            medal = "🥇" if idx == 1 else "🥈" if idx == 2 else "🥉" if idx == 3 else f"#{idx}"
+            partner_tag = f" + {utils.esc(r['partner_name'])}" if r["partner_name"] else ""
+            g_lbl = game_names.get(r["game_id"], r["game_id"])
+            lines.append(
+                f"{medal} <b>{utils.esc(r['name'])}{partner_tag}</b> · {g_lbl} — <b>{r['score']} очк.</b>"
+            )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="🎮 Играть и побить рекорд", callback_data="open_games")]]
+    )
+    await target_msg.answer("\n".join(lines), reply_markup=kb)
+
+
+@dp.message(Command("topgames"))
+async def topgames_cmd(message: Message) -> None:
+    await _send_top_games(message)
+
+
+@dp.callback_query(F.data == "open_top_games")
+async def cb_open_top_games(cb: CallbackQuery) -> None:
+    await cb.answer()
+    await _send_top_games(cb.message)
+
+
+@dp.message(Command("games"))
+@dp.message(F.text == "🎮 Мини-игры")
+async def games_cmd(message: Message) -> None:
+    if not db.get_user(message.from_user.id):
+        await message.answer("Сначала создай анкету через /start.")
+        return
+    await _send_games_hub(message, message.from_user.id)
+
+
+@dp.callback_query(F.data == "open_games")
+async def cb_open_games(cb: CallbackQuery) -> None:
+    await cb.answer()
+    await _send_games_hub(cb.message, cb.from_user.id)
+
+
+@dp.callback_query(F.data.startswith("game_play:"))
+async def cb_game_play(cb: CallbackQuery) -> None:
+    game = cb.data.split(":", 1)[1]
+    uid = cb.from_user.id
+    if game == "coop_duel":
+        score = random.randint(18, 36)
+        matches = db.get_matches(uid)
+        partner_name = matches[0]["name"] if matches else "Тайный напарник"
+        reward = db.claim_mini_game_reward(uid, score, game_id="coop_duel", partner_name=partner_name)
+        rec_tag = " 🔥 <b>НОВЫЙ РЕКОРД!</b>" if reward.get("is_new_record") else ""
+        await cb.message.answer(
+            f"🤝 <b>Дуэль Пар с {utils.esc(partner_name)} завершена!</b>{rec_tag}\n"
+            f"Командный счёт: <b>{score} очк.</b>\n"
+            f"🎁 Награда: <b>{reward['label']}</b> (осталось призов: {reward['left']}/3)",
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[[InlineKeyboardButton(text="🏆 Посмотреть Топ игр", callback_data="open_top_games")]]
+            ),
+        )
+        await cb.answer("Кооп-раунд сыгран!")
+        return
+
+    score = random.randint(10, 22)
+    game_key = "vibe_blitz" if game == "blitz" else "heart_catcher"
+    reward = db.claim_mini_game_reward(uid, score, game_id=game_key)
+    if game == "blitz":
+        archetypes = [
+            ("Неоновый Романтик 🌆", "Ищу закат и фильтр-кофе"),
+            ("Аркадный Игрок 🎮", "Ищу тиммейта в кооп"),
+            ("Творческий Дух 🎨", "Слушаю синтвейв и гуляю"),
+            ("Солнечный Драйв ⚡", "Готов к приключениям!"),
+        ]
+        title, mood = random.choice(archetypes)
+        db.update_user_field(uid, "mood_status", mood)
+        await cb.message.answer(
+            f"⚡ <b>Вайб-Блиц завершён!</b>\n"
+            f"Твой пиксель-архетип: <b>{title}</b>\n"
+            f"Вайб-статус обновлён: <i>{mood}</i>\n"
+            f"🎁 Награда: <b>{reward['label']}</b>"
+        )
+    else:
+        await cb.message.answer(
+            f"💘 <b>Ловец Сердец 2D — Раунд завершён!</b>\n"
+            f"Поймано пиксель-очков: <b>{score}</b>\n"
+            f"🎁 Награда: <b>{reward['label']}</b> (осталось призов сегодня: {reward['left']}/3)"
+        )
+    await cb.answer("Раунд сыгран!")
+
+
+# ── Distance Radius & City Teleport Filters ──────────────────────────────────
+
+
+@dp.callback_query(F.data == "fdist_menu")
+async def cb_fdist_menu(cb: CallbackQuery) -> None:
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="📍 10 км", callback_data="fdist_set:10"),
+                InlineKeyboardButton(text="📍 25 км", callback_data="fdist_set:25"),
+                InlineKeyboardButton(text="📍 50 км", callback_data="fdist_set:50"),
+            ],
+            [
+                InlineKeyboardButton(text="📍 100 км", callback_data="fdist_set:100"),
+                InlineKeyboardButton(text="🌍 Вся страна (250+)", callback_data="fdist_set:250"),
+            ],
+            [InlineKeyboardButton(text="‹ Назад к фильтрам", callback_data="filter_menu")],
+        ]
+    )
+    await _edit_or_send(cb, "<b>🧭 Выбери радиус поиска по расстоянию:</b>", reply_markup=kb)
+    await cb.answer()
+
+
+@dp.callback_query(F.data.startswith("fdist_set:"))
+async def cb_fdist_set(cb: CallbackQuery) -> None:
+    km = int(cb.data.split(":", 1)[1])
+    db.update_filters(cb.from_user.id, max_distance_km=km)
+    txt, kb = _filter_text_and_kb(cb.from_user.id)
+    await _edit_or_send(cb, txt, reply_markup=kb)
+    await cb.answer(f"Радиус: {'вся страна' if km >= 250 else f'до {km} км'}")
+
+
+@dp.callback_query(F.data == "fteleport_menu")
+async def cb_fteleport_menu(cb: CallbackQuery) -> None:
+    u = db.get_user(cb.from_user.id)
+    tier = (u["subscription_tier"] or "free") if u else "free"
+    if not utils.can_use_tier(tier, "lite"):
+        await cb.answer("Телепорт города (Passport) доступен с тарифа Lite!", show_alert=True)
+        await _send_plans_menu(cb.message, cb.from_user.id)
+        return
+    rows = [
+        [
+            InlineKeyboardButton(text=f"✈️ {c}", callback_data=f"fteleport_set:{c}")
+            for c in utils.TELEPORT_CITIES[i : i + 2]
+        ]
+        for i in range(0, len(utils.TELEPORT_CITIES), 2)
+    ]
+    rows.append([InlineKeyboardButton(text="🏠 Вернуться в свой город", callback_data="fteleport_set:")])
+    rows.append([InlineKeyboardButton(text="‹ Назад к фильтрам", callback_data="filter_menu")])
+    await _edit_or_send(
+        cb,
+        "<b>✈️ Телепорт города (Passport)</b>\nВыбери любой город — и смотри анкеты прямо там:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await cb.answer()
+
+
+@dp.callback_query(F.data.startswith("fteleport_set:"))
+async def cb_fteleport_set(cb: CallbackQuery) -> None:
+    city = cb.data.split(":", 1)[1]
+    db.update_filters(cb.from_user.id, search_city=city, city_only=False)
+    txt, kb = _filter_text_and_kb(cb.from_user.id)
+    await _edit_or_send(cb, txt, reply_markup=kb)
+    await cb.answer(f"✈️ Телепорт: {city}" if city else "Возврат в свой город")
+
+
+# ── Pixel Numerologist Mini-Agent «Аркадий» (/numerology, Lite+) ─────────────
+
+
+async def _send_numerologist_hub(target_msg: Message, uid: int) -> None:
+    u = db.get_user(uid)
+    if not u:
+        await target_msg.answer("Сначала создай анкету через /start.")
+        return
+    tier = u["subscription_tier"] or "free"
+    my_date = u["birth_date"] if "birth_date" in u.keys() and u["birth_date"] else "2000-05-14"
+    lp = utils.calculate_life_path_number(my_date)
+    if not utils.can_use_tier(tier, "lite"):
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="⚡ Открыть Аркадия с Lite (99 ₽)", callback_data="open_plans")]
+            ]
+        )
+        await target_msg.answer(
+            "🧙‍♂️ <b>Пиксель-Нумеролог Аркадий</b>\n"
+            "────────────\n"
+            f"Твоя дата: <code>{utils.esc(my_date)}</code> · Число пути: <b>{lp}</b>\n\n"
+            "«Вижу яркую искру в твоей матрице судьбы! Подключи тариф <b>Lite (99 ₽ / 49 ⭐)</b>, и я разберу вашу совместимость по датам рождения, страсти и доверию!»",
+            reply_markup=kb,
+        )
+        return
+
+    matches = db.get_matches(uid)
+    rows: list[list[InlineKeyboardButton]] = [
+        [InlineKeyboardButton(text=f"📅 Изменить мою дату ({my_date})", callback_data="num_set_my_date")],
+        [InlineKeyboardButton(text="🔮 Проверить по дате рождения партнёра", callback_data="num_check_custom")],
+    ]
+    for m in matches[:4]:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"✨ Разбор с {m['name']}, {m['age']}",
+                    callback_data=f"num_scan_user:{m['user_id']}",
+                )
+            ]
+        )
+    await target_msg.answer(
+        "🧙‍♂️ <b>Пиксель-Нумеролог Аркадий (активен)</b>\n"
+        "────────────\n"
+        f"• Твоя дата: <code>{utils.esc(my_date)}</code> · Число жизненного пути: <b>{lp}</b>\n"
+        "Выбери мэтч или введи дату рождения любого человека — я посчитаю вашу совместимость по системе Пифагора:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+
+
+@dp.message(Command("numerology"))
+@dp.message(F.text == "🔮 Нумеролог")
+async def numerology_cmd(message: Message) -> None:
+    await _send_numerologist_hub(message, message.from_user.id)
+
+
+@dp.callback_query(F.data == "open_numerology")
+async def cb_open_numerology(cb: CallbackQuery) -> None:
+    await cb.answer()
+    await _send_numerologist_hub(cb.message, cb.from_user.id)
+
+
+@dp.callback_query(F.data == "num_set_my_date")
+async def cb_num_set_my_date(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(NumerologyState.waiting_birth_date)
+    await cb.message.answer("📅 Введи свою дату рождения в формате <b>ГГГГ-ММ-ДД</b> (например <code>2000-05-14</code>):")
+    await cb.answer()
+
+
+@dp.message(NumerologyState.waiting_birth_date, F.text)
+async def num_save_my_date(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    raw = message.text.strip()[:16]
+    db.update_user_field(message.from_user.id, "birth_date", raw)
+    await message.answer(f"✅ Дата рождения обновлена: <code>{utils.esc(raw)}</code>!")
+    await _send_numerologist_hub(message, message.from_user.id)
+
+
+@dp.callback_query(F.data == "num_check_custom")
+async def cb_num_check_custom(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(NumerologyState.waiting_partner_date)
+    await cb.message.answer("🔮 Введи дату рождения человека (например <code>2001-08-22</code>), и Аркадий сделает разбор:")
+    await cb.answer()
+
+
+@dp.message(NumerologyState.waiting_partner_date, F.text)
+async def num_scan_custom_date(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    u = db.get_user(message.from_user.id)
+    my_date = u["birth_date"] if u and "birth_date" in u.keys() and u["birth_date"] else "2000-05-14"
+    res = utils.compute_numerology_compatibility(my_date, message.text.strip())
+    await message.answer(
+        f"🧙‍♂️ <b>Вердикт Нумеролога Аркадия: {res['score']}%</b>\n"
+        f"<b>{res['headline']}</b>\n"
+        "────────────\n"
+        f"• Твоё число: <b>{res['life_path_a']}</b> ({res['archetype_a']})\n"
+        f"• Партнёр: <b>{res['life_path_b']}</b> ({res['archetype_b']})\n"
+        f"• Судьба: <b>{res['destiny']}%</b> · Страсть: <b>{res['passion']}%</b> · Доверие: <b>{res['trust']}%</b>\n\n"
+        f"💡 <i>Совет Аркадия:</i> {res['tip']}"
+    )
+
+
+@dp.callback_query(F.data.startswith("num_scan_user:"))
+async def cb_num_scan_user(cb: CallbackQuery) -> None:
+    target_id = int(cb.data.split(":", 1)[1])
+    me = db.get_user(cb.from_user.id)
+    them = db.get_user(target_id)
+    if not me or not them:
+        await cb.answer("Анкета не найдена", show_alert=True)
+        return
+    my_date = me["birth_date"] if "birth_date" in me.keys() and me["birth_date"] else "2000-05-14"
+    their_date = them["birth_date"] if "birth_date" in them.keys() and them["birth_date"] else "2001-07-19"
+    res = utils.compute_numerology_compatibility(my_date, their_date)
+    await cb.answer(f"Совместимость: {res['score']}%!")
+    await cb.message.answer(
+        f"🧙‍♂️ <b>Аркадий разобрал пару с {utils.esc(them['name'])}: {res['score']}%</b>\n"
+        f"<b>{res['headline']}</b>\n"
+        "────────────\n"
+        f"• Числа пути: <b>{res['life_path_a']}</b> ({res['archetype_a']}) + <b>{res['life_path_b']}</b> ({res['archetype_b']})\n"
+        f"• Судьба: <b>{res['destiny']}%</b> · Страсть: <b>{res['passion']}%</b> · Доверие: <b>{res['trust']}%</b>\n\n"
+        f"💡 <i>Совет Аркадия:</i> {res['tip']}"
+    )
+
+
 # ── Anonymous Chat Relay (must stay LAST) ────────────────────────────────────
 
 
@@ -2488,6 +3097,10 @@ async def main() -> None:
         [
             BotCommand(command="start", description="Запуск, Mini App и меню"),
             BotCommand(command="feed", description="Смотреть анкеты"),
+            BotCommand(command="posts", description="Лента постов и лайки"),
+            BotCommand(command="games", description="Совместные мини-игры и награды"),
+            BotCommand(command="topgames", description="Топ чемпионов мини-игр"),
+            BotCommand(command="numerology", description="Пиксель-Нумеролог Аркадий (Lite+)"),
             BotCommand(command="blind", description="Анонимная Вселенная (Искра / Блиц / Правда)"),
             BotCommand(command="rooms", description="Анонимные Комнаты по темам"),
             BotCommand(command="wheel", description="Колесо Вайба (ежедневные призы)"),

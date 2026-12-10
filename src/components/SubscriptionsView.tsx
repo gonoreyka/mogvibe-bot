@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check } from 'lucide-react';
+import { ArrowLeft, Check } from 'lucide-react';
 import type { BillingCycle, SubscriptionTier } from '../types';
 import {
   ONE_TIME_PRODUCTS,
@@ -20,14 +20,20 @@ import {
 
 interface SubscriptionsViewProps {
   currentTier: SubscriptionTier;
+  starsBalance: number;
   onActivatePlan: (tier: SubscriptionTier, cycle: BillingCycle) => Promise<void>;
-  onBuyOneTime: (itemId: 'boost_24h' | 'superlikes_5' | 'unlock_likes') => Promise<void>;
+  onBuyOneTime: (
+    itemId: 'boost_24h' | 'superlikes_5' | 'unlock_likes' | 'stars_50'
+  ) => Promise<void>;
+  onBack?: () => void;
 }
 
 export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
   currentTier,
+  starsBalance,
   onActivatePlan,
   onBuyOneTime,
+  onBack,
 }) => {
   const [cycle, setCycle] = useState<BillingCycle>('month');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -46,7 +52,9 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
     }
   };
 
-  const handleItem = async (itemId: 'boost_24h' | 'superlikes_5' | 'unlock_likes') => {
+  const handleItem = async (
+    itemId: 'boost_24h' | 'superlikes_5' | 'unlock_likes' | 'stars_50'
+  ) => {
     setBusyId(itemId);
     playPixelSfx('coin');
     triggerHaptic('success');
@@ -59,7 +67,30 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-8 px-4 pb-32 pt-3 lg:px-8 lg:pb-28 lg:pt-5">
+    <div className="mx-auto w-full max-w-6xl space-y-8 px-4 pb-32 pt-4 lg:px-8 lg:pb-28 lg:pt-6">
+      {/* Back to Profile + Live Stars Balance */}
+      <div className="flex items-center justify-between gap-3">
+        {onBack ? (
+          <button
+            type="button"
+            data-testid="plans-back-btn"
+            onClick={() => {
+              playPixelSfx('tap');
+              onBack();
+            }}
+            className="pixel-btn inline-flex h-10 items-center gap-2 rounded-xl bg-white px-3.5 font-pixel text-xs font-bold text-[#1D1A33] dark:bg-[#1B1930] dark:text-white"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Назад в Профиль</span>
+          </button>
+        ) : (
+          <div />
+        )}
+        <div className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#FFD147]/50 bg-[#141226] px-3.5 py-2 font-mono-num text-xs font-bold text-[#FFD147]">
+          <PixelStar className="h-4 w-4" />
+          <span>Твой баланс: {starsBalance} ⭐</span>
+        </div>
+      </div>
       {/* Header + Billing Cycle Segmented Control */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-xl">
@@ -283,12 +314,12 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
           {ONE_TIME_PRODUCTS.map((item) => {
             const Icon =
               item.id === 'boost_24h'
                 ? PixelBolt
-                : item.id === 'superlikes_5'
+                : item.id === 'superlikes_5' || item.id === 'stars_50'
                   ? PixelStar
                   : PixelSparkle;
             return (

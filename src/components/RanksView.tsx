@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, ShieldCheck, TrendingUp } from 'lucide-react';
+import { ArrowLeft, Check, ShieldCheck, TrendingUp } from 'lucide-react';
 import type { Profile } from '../types';
 import { RANKS, getNextRankProgress, getRankByLikes } from '../lib/domain';
 import { playPixelSfx } from '../lib/pixelAudio';
@@ -12,6 +12,7 @@ interface RanksViewProps {
   leaderboard: Profile[];
   onQuickLike: (targetId: number) => Promise<void>;
   onOpenSubscriptions: () => void;
+  onBack?: () => void;
 }
 
 export const RanksView: React.FC<RanksViewProps> = ({
@@ -19,11 +20,27 @@ export const RanksView: React.FC<RanksViewProps> = ({
   leaderboard,
   onQuickLike,
   onOpenSubscriptions,
+  onBack,
 }) => {
   const progress = getNextRankProgress(me.likesCount);
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-8 px-4 pb-28 pt-4 lg:px-8 lg:pb-24 lg:pt-6">
+    <div className="mx-auto w-full max-w-6xl space-y-6 px-4 pb-32 pt-4 lg:px-8 lg:pb-28 lg:pt-6">
+      {onBack && (
+        <div>
+          <button
+            type="button"
+            onClick={() => {
+              playPixelSfx('tap');
+              onBack();
+            }}
+            className="pixel-btn inline-flex h-10 items-center gap-2 rounded-xl bg-white px-3.5 font-pixel text-xs font-bold text-[#1D1A33] dark:bg-[#1B1930] dark:text-white"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Назад в Профиль</span>
+          </button>
+        </div>
+      )}
       {/* Hero Rank Progress Card */}
       <section className="pixel-card grid grid-cols-1 gap-6 rounded-3xl bg-[#FFFDF8] p-6 dark:bg-[#1B1930] sm:p-8 lg:grid-cols-12 lg:items-center">
         <div className="lg:col-span-7">

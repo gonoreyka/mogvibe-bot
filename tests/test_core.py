@@ -183,6 +183,83 @@ class TestMogVibeCore(unittest.TestCase):
         self.assertTrue(utils.can_use_tier("plus", "lite"))
         self.assertTrue(utils.can_use_tier("premium", "premium"))
 
+    def test_posts_anon_likes_and_mini_games(self) -> None:
+        self._create_user(301, name="Алина")
+        self._create_user(302, name="Макс")
+
+        # Default balance is 50 stars; sending a 10-star anonymous like deducts 10 stars
+        self.assertEqual(db.get_stars_balance(301), 50)
+        res = db.send_anon_like_with_stars(301, 302)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["balance"], 40)
+        self.assertEqual(db.get_stars_balance(301), 40)
+
+        # Create post and send both normal and 10-star anonymous likes
+        post_id = db.create_post(301, "romance", "Иду пить фильтр-кофе на закате!")
+        posts = db.get_recent_posts(limit=5)
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0]["id"], post_id)
+
+        like_res = db.like_post(302, post_id, anonymous=False)
+        self.assertTrue(like_res["ok"])
+        self.assertTrue(like_res["matched"])  # 301 already anon-liked 302
+
+        anon_post_res = db.like_post(302, post_id, anonymous=True)
+        self.assertTrue(anon_post_res["ok"])
+        self.assertEqual(anon_post_res["balance"], 40)
+
+        # Mini-game rewards capped at 3 per day
+        for _ in range(3):
+            g = db.claim_mini_game_reward(301, score=16)
+            self.assertTrue(g["awarded"])
+        fourth = db.claim_mini_game_reward(301, score=16)
+        self.assertFalse(fourth["awarded"])
+
+    def test_numerology_teleport_games_leaderboard_and_mystery_gifts(self) -> None:
+        self._create_user(401, name="Артём", city="Москва", gender="m", look_for="f")
+        self._create_user(402, name="Милана", city="Сочи", gender="f", look_for="m")
+        self._create_user(403, name="Полина", city="Казань", gender="f", look_for="m")
+
+        # Pythagorean Numerology (including master number 11)
+        self.assertEqual(utils.calculate_life_path_number("1999-11-11"), 5)
+        self.assertEqual(utils.calculate_life_path_number("2000-02-07"), 11)
+        num = utils.compute_numerology_compatibility("2000-02-07", "2001-07-19")
+        self.assertGreaterEqual(num["score"], 60)
+        self.assertLessEqual(num["score"], 99)
+
+        # City Teleport filter finds user in Сочи even though searcher lives in Москва
+        db.update_filters(401, search_city="Сочи", max_distance_km=50)
+        cand = db.get_next_candidate(401)
+        self.assertIsNotNone(cand)
+        self.assertEqual(cand["user_id"], 402)
+
+        # Mini-game Co-Op Leaderboard
+        self.assertTrue(db.record_game_score(401, "coop_duel", 28, partner_name="Милана"))
+        self.assertFalse(db.record_game_score(401, "coop_duel", 20, partner_name="Милана"))
+        self.assertTrue(db.record_game_score(402, "coop_duel", 34, partner_name="Артём"))
+        top = db.get_game_leaderboard("coop_duel", limit=5)
+        self.assertEqual(top[0]["user_id"], 402)
+        self.assertEqual(top[0]["score"], 34)
+
+        # Hidden Telegram Star Gift Relay + Unboxing
+        sent = db.send_special_gift_record(
+            sender_id=401,
+            recipient_id=402,
+            gift_id="tg_bear",
+            gift_name="🧸 Плюшевый Мишка",
+            likes_boost=4,
+            stars_cost=25,
+            is_hidden=True,
+            is_tg_relay=True,
+            note="Встретимся у моря!",
+        )
+        self.assertTrue(sent["ok"])
+        self.assertEqual(sent["balance"], 25)
+        unboxed = db.unbox_gift_record(402, sent["gift_record_id"])
+        self.assertIsNotNone(unboxed)
+        self.assertEqual(unboxed["sender_name"], "Артём")
+        self.assertEqual(unboxed["note"], "Встретимся у моря!")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -92,6 +92,28 @@ PIXEL_GIFTS = [
 
 PIXEL_GIFTS_MAP = {g["id"]: g for g in PIXEL_GIFTS}
 
+HIDDEN_GIFT_STARS_COST = 10
+
+TELEGRAM_STAR_GIFTS = [
+    {"id": "tg_bear", "tg_gift_id": "5170233102089322756", "emoji": "🧸", "label": "Плюшевый Мишка", "stars": 15, "likes_boost": 4},
+    {"id": "tg_rose", "tg_gift_id": "5168103777563050263", "emoji": "🌹", "label": "Алая Роза TG", "stars": 25, "likes_boost": 7},
+    {"id": "tg_cake", "tg_gift_id": "5170144170496491616", "emoji": "🎂", "label": "Праздничный Торт", "stars": 50, "likes_boost": 14},
+    {"id": "tg_diamond", "tg_gift_id": "5170521118301225164", "emoji": "💎", "label": "Telegram-Алмаз", "stars": 100, "likes_boost": 30},
+]
+
+TELEGRAM_STAR_GIFTS_MAP = {g["id"]: g for g in TELEGRAM_STAR_GIFTS}
+
+TELEPORT_CITIES = [
+    "Москва",
+    "Санкт-Петербург",
+    "Казань",
+    "Сочи",
+    "Екатеринбург",
+    "Новосибирск",
+    "Дубай",
+    "Тбилиси",
+]
+
 ROOM_TOPICS = [
     ("night_vibe", "🌙 Ночной вайб"),
     ("cinema_games", "🎮 Кино и игры"),
@@ -201,6 +223,20 @@ async def safe_send_sticker(
     return await _safe_send(chat_id, lambda: bot.send_sticker(chat_id, sticker, **kwargs))
 
 
+async def safe_send_tg_gift(
+    bot: Bot, chat_id: int, tg_gift_id: str, text: str
+) -> bool:
+    """Attempts Telegram Bot API 8.0+ send_gift; returns True if native gift sent."""
+    send_gift_fn = getattr(bot, "send_gift", None)
+    if callable(send_gift_fn):
+        try:
+            await send_gift_fn(user_id=chat_id, gift_id=tg_gift_id, text=text[:128])
+            return True
+        except Exception as e:
+            logger.info("Native send_gift fallback for %s: %s", chat_id, e)
+    return False
+
+
 def zodiac_compatibility(sign_a: str, sign_b: str) -> tuple[int, str]:
     pair = ":".join(sorted((sign_a.strip(), sign_b.strip())))
     digest = int(hashlib.md5(pair.encode("utf-8")).hexdigest()[:8], 16)
@@ -214,6 +250,74 @@ def zodiac_compatibility(sign_a: str, sign_b: str) -> tuple[int, str]:
     else:
         verdict = "Разные полюса, но контрасты часто цепляют сильнее всего."
     return score, verdict
+
+
+_LIFE_PATH_ARCHETYPES = {
+    1: "Пионер Искры",
+    2: "Гармонизатор",
+    3: "Творец Вайба",
+    4: "Архитектор Опоры",
+    5: "Ветер Перемен",
+    6: "Сердце Магнита",
+    7: "Мистик Кода",
+    8: "Мастер Энергии",
+    9: "Мудрец Заката",
+    11: "Мастер Интуиции",
+    22: "Мастер-Созидатель",
+    33: "Мастер Сердца",
+}
+
+
+def calculate_life_path_number(birth_date: str | None) -> int:
+    digits = "".join(ch for ch in (birth_date or "") if ch.isdigit())
+    if len(digits) < 6:
+        return 7
+    total = sum(int(d) for d in digits)
+    while total > 9 and total not in {11, 22, 33}:
+        total = sum(int(d) for d in str(total))
+    return total
+
+
+def compute_numerology_compatibility(date_a: str | None, date_b: str | None) -> dict[str, Any]:
+    lp_a = calculate_life_path_number(date_a)
+    lp_b = calculate_life_path_number(date_b)
+    norm_a = 2 if lp_a == 11 else 4 if lp_a == 22 else 6 if lp_a == 33 else lp_a
+    norm_b = 2 if lp_b == 11 else 4 if lp_b == 22 else 6 if lp_b == 33 else lp_b
+    key = ":".join(sorted((str(lp_a), str(lp_b))))
+    digest = int(hashlib.md5(f"num:{key}".encode("utf-8")).hexdigest()[:8], 16)
+
+    harmony_pairs = {(1, 5), (2, 6), (3, 5), (3, 9), (4, 8), (6, 9), (2, 8), (1, 3), (7, 9)}
+    bonus = 14 if (min(norm_a, norm_b), max(norm_a, norm_b)) in harmony_pairs else 6 if norm_a == norm_b else 0
+    if lp_a in {11, 22, 33} or lp_b in {11, 22, 33}:
+        bonus += 4
+
+    score = min(99, 64 + (digest % 22) + bonus)
+    destiny = min(99, 62 + ((digest // 3) % 24) + bonus)
+    passion = min(99, 60 + ((digest // 7) % 28) + (bonus // 2))
+    trust = min(99, 65 + ((digest // 11) % 22) + bonus)
+
+    if score >= 90:
+        headline = "Магнитный резонанс судьбы ✨"
+        tip = "Сразу зови на встречу или в совместную игру «Дуэль Пар» — числа дают зелёный свет!"
+    elif score >= 80:
+        headline = "Гармоничный союз чисел 🔮"
+        tip = "Начни с искреннего вопроса про мечту или любимый трек — Аркадий видит лёгкий контакт."
+    else:
+        headline = "Интригующий контраст энергий ⚡"
+        tip = "Не торопи события: начните с анонимного вайба или короткого комплимента."
+
+    return {
+        "life_path_a": lp_a,
+        "life_path_b": lp_b,
+        "archetype_a": _LIFE_PATH_ARCHETYPES.get(lp_a, "Искатель"),
+        "archetype_b": _LIFE_PATH_ARCHETYPES.get(lp_b, "Искатель"),
+        "score": score,
+        "destiny": destiny,
+        "passion": passion,
+        "trust": trust,
+        "headline": headline,
+        "tip": tip,
+    }
 
 
 def _row_get(row: Any, key: str, default: Any = None) -> Any:

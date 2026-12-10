@@ -52,7 +52,7 @@ export function fetchBootstrap(): Promise<ExtendedBootstrapResponse> {
 
 export function sendSwipe(payload: {
   targetId: number;
-  action: 'like' | 'skip' | 'superlike';
+  action: 'like' | 'skip' | 'superlike' | 'anon_like';
   message?: string;
 }): Promise<{ matched: boolean; matchedProfile: Profile | null; bootstrap: ExtendedBootstrapResponse }> {
   return apiFetch('/api/swipe', {
@@ -90,7 +90,7 @@ export function activateSubscription(
 }
 
 export function buyOneTimeItem(
-  itemId: 'boost_24h' | 'superlikes_5' | 'unlock_likes'
+  itemId: 'boost_24h' | 'superlikes_5' | 'unlock_likes' | 'stars_50'
 ): Promise<{ purchased: string; bootstrap: ExtendedBootstrapResponse }> {
   return apiFetch('/api/buy-item', {
     method: 'POST',
@@ -211,6 +211,75 @@ export function spinDailyWheel(): Promise<{
   bootstrap: ExtendedBootstrapResponse;
 }> {
   return apiFetch('/api/wheel/spin', { method: 'POST' });
+}
+
+export function createPost(payload: {
+  topic: Exclude<TopicKey, 'all'>;
+  text: string;
+  moodTheme: string;
+}): Promise<{ bootstrap: ExtendedBootstrapResponse }> {
+  return apiFetch('/api/posts', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function likePost(
+  postId: string,
+  anonymous = false
+): Promise<{
+  matched: boolean;
+  matchedProfile: Profile | null;
+  bootstrap: ExtendedBootstrapResponse;
+}> {
+  return apiFetch(`/api/posts/${postId}/like`, {
+    method: 'POST',
+    body: JSON.stringify({ anonymous }),
+  });
+}
+
+export function claimMiniGameReward(
+  gameId: 'coop_duel' | 'heart_catcher' | 'vibe_memory' | 'vibe_blitz',
+  score: number,
+  partnerName?: string
+): Promise<{
+  awarded: boolean;
+  rewardLabel: string;
+  isNewRecord: boolean;
+  bootstrap: ExtendedBootstrapResponse;
+}> {
+  return apiFetch('/api/games/reward', {
+    method: 'POST',
+    body: JSON.stringify({ gameId, score, partnerName }),
+  });
+}
+
+export function sendSpecialGift(payload: {
+  targetUserId: number;
+  giftId: string;
+  isHidden?: boolean;
+  isTgRelay?: boolean;
+  note?: string;
+}): Promise<{
+  giftRecordId: string;
+  tgRelayDispatched: boolean;
+  messages?: ChatMessage[];
+  bootstrap: ExtendedBootstrapResponse;
+}> {
+  return apiFetch('/api/gifts/send', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function unboxGift(giftRecordId: string): Promise<{
+  giftName: string;
+  senderRevealed: string;
+  bootstrap: ExtendedBootstrapResponse;
+}> {
+  return apiFetch(`/api/gifts/${giftRecordId}/unbox`, {
+    method: 'POST',
+  });
 }
 
 export function claimReferralDemo(): Promise<{ bootstrap: ExtendedBootstrapResponse }> {

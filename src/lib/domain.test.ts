@@ -1,18 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ANON_LIKE_STARS_COST,
   CARD_FRAMES,
+  HIDDEN_GIFT_STARS_COST,
+  ONE_TIME_PRODUCTS,
   PIXEL_GIFTS,
+  POST_MOOD_THEMES,
   SUBSCRIPTION_PLANS,
+  TELEGRAM_STAR_GIFTS,
+  TELEPORT_CITIES,
   WHEEL_REWARDS,
+  askNumerologistAgent,
+  calculateLifePathNumber,
   canAccessFeature,
   canUseTierItem,
+  computeNumerologyCompatibility,
   computeProfileCompleteness,
   computeZodiacCompatibility,
+  evaluateVibeBlitzArchetype,
   generateBlindReply,
   getDailyRoomMessagesLimit,
   getDailyWheelSpinsLimit,
   getEffectiveDailySwipeLimit,
+  getMiniGameRewardForScore,
   getNextRankProgress,
   getPlanPrice,
   getRankByLikes,
@@ -25,6 +36,7 @@ const sampleProfile: Profile = {
   username: 'alina_vibe',
   name: 'Алина',
   age: 24,
+  birthDate: '2001-11-08',
   gender: 'f',
   lookFor: 'm',
   goal: 'love',
@@ -55,6 +67,7 @@ const sampleProfile: Profile = {
   superlikesLeft: 5,
   boostsLeft: 1,
   rewindsLeft: 5,
+  starsBalance: 50,
   moodStatus: 'Ищу кофе и прогулку',
   cardFrame: 'holo',
   filters: {
@@ -62,6 +75,8 @@ const sampleProfile: Profile = {
     minAge: 18,
     maxAge: 35,
     cityOnly: false,
+    maxDistanceKm: 100,
+    searchCity: '',
     topic: 'all',
     minHeight: 150,
     maxHeight: 210,
@@ -134,12 +149,14 @@ test('subscription pricing, wheel spins, room limits, gifts, and feature gates s
   assert.equal(WHEEL_REWARDS.length, 6);
 });
 
-test('extended filters evaluate height, weight, zodiac, smoking, drinking, topic, verified', () => {
+test('extended filters evaluate distance, city teleport, height, weight, zodiac, smoking, drinking, topic, verified', () => {
   const baseFilters: UserFilters = {
     lookFor: 'f',
     minAge: 20,
     maxAge: 28,
     cityOnly: true,
+    maxDistanceKm: 10,
+    searchCity: '',
     topic: 'night_vibe',
     minHeight: 165,
     maxHeight: 175,
@@ -151,6 +168,9 @@ test('extended filters evaluate height, weight, zodiac, smoking, drinking, topic
     verifiedOnly: true,
   };
   assert.equal(matchesFilters(sampleProfile, baseFilters, 'Москва'), true);
+  assert.equal(matchesFilters(sampleProfile, { ...baseFilters, maxDistanceKm: 2 }, 'Москва'), false);
+  assert.equal(matchesFilters(sampleProfile, { ...baseFilters, searchCity: 'Сочи', cityOnly: false }, 'Москва'), false);
+  assert.equal(matchesFilters(sampleProfile, { ...baseFilters, searchCity: 'Москва', maxDistanceKm: 1 }, 'Казань'), true);
   assert.equal(matchesFilters(sampleProfile, { ...baseFilters, minHeight: 175 }, 'Москва'), false);
   assert.equal(matchesFilters(sampleProfile, { ...baseFilters, maxWeight: 52 }, 'Москва'), false);
   assert.equal(matchesFilters(sampleProfile, { ...baseFilters, zodiac: 'Овен' }, 'Москва'), false);
@@ -190,4 +210,47 @@ test('blind chat reply engine generates contextual response and triggers reveal 
   const r2 = generateBlindReply(sampleProfile, 'Давай сходим на кофе завтра?', 2);
   assert.equal(r2.wantsReveal, true);
   assert.ok(r2.vibeDelta >= 20);
+});
+
+test('10-star anonymous likes, posts themes, and mini-game rewards work accurately', () => {
+  assert.equal(ANON_LIKE_STARS_COST, 10);
+  assert.ok(ONE_TIME_PRODUCTS.some((p) => p.id === 'stars_50'));
+  assert.equal(POST_MOOD_THEMES.length, 6);
+
+  const highCatch = getMiniGameRewardForScore('heart_catcher', 50);
+  assert.equal(highCatch.won, true);
+  assert.ok(highCatch.stars > 0);
+  assert.ok(highCatch.swipes >= 5);
+
+  const memReward = getMiniGameRewardForScore('vibe_memory', 10);
+  assert.equal(memReward.won, true);
+  assert.ok(memReward.likes >= 3);
+
+  const archetype = evaluateVibeBlitzArchetype(['night', 'night', 'cozy']);
+  assert.equal(archetype.title, 'Неоновый Ночной Магнит');
+  assert.ok(archetype.mood.length > 5);
+
+  const coopWin = getMiniGameRewardForScore('coop_duel', 90);
+  assert.equal(coopWin.won, true);
+  assert.equal(coopWin.stars, 4);
+});
+
+test('Pythagorean numerology engine, master numbers, teleport, and Telegram gifts work accurately', () => {
+  assert.equal(calculateLifePathNumber('2000-02-07'), 11); // 2+0+0+0+0+2+0+7 = 11 (Master Number)
+  assert.equal(calculateLifePathNumber('1998-05-14'), 1); // 1+9+9+8+0+5+1+4 = 37 -> 10 -> 1
+
+  const numRes = computeNumerologyCompatibility('2000-02-07', '2001-11-08', 'Алекс', 'Алина');
+  assert.equal(numRes.myNumber, 11);
+  assert.ok(numRes.harmonyScore >= 60 && numRes.harmonyScore <= 99);
+  assert.equal(numRes.agentLines.length, 3);
+  assert.ok(askNumerologistAgent('first_move', numRes, 'Алина').includes('Алина'));
+
+  assert.equal(canAccessFeature('free', 'city_teleport'), false);
+  assert.equal(canAccessFeature('lite', 'city_teleport'), true);
+  assert.equal(canAccessFeature('free', 'numerologist_agent'), false);
+  assert.equal(canAccessFeature('lite', 'numerologist_agent'), true);
+
+  assert.equal(HIDDEN_GIFT_STARS_COST, 10);
+  assert.ok(TELEGRAM_STAR_GIFTS.length >= 4);
+  assert.ok(TELEPORT_CITIES.includes('Сочи'));
 });

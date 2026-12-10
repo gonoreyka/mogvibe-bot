@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { User } from 'lucide-react';
 import type {
   BillingCycle,
   BlindMode,
   BlindSessionState,
   MatchItem,
+  MiniGameId,
+  PostMoodTheme,
   Profile,
   SubscriptionTier,
   TopicKey,
@@ -15,27 +16,34 @@ import {
   type ExtendedBootstrapResponse,
   activateSubscription,
   buyOneTimeItem,
+  claimMiniGameReward,
   claimReferralDemo,
+  createPost,
   fetchBootstrap,
+  likePost,
   requestBlindReveal,
   respondIncomingLike,
   rewindLastSkip,
   saveFilters,
   saveProfile,
   sendBlindMessage,
+  sendSpecialGift,
   sendSwipe,
   setApiInitData,
   spinDailyWheel,
   startBlindChat,
+  unboxGift,
   voteBlindReveal,
 } from './lib/api';
 import { initTelegramWebApp } from './lib/telegram';
-import { playPixelSfx } from './lib/pixelAudio';
 import { PixelFxCanvas } from './components/PixelFxCanvas';
-import { PixelHeart, PixelMascot, PixelSkyBackdrop } from './components/PixelArt';
+import { PixelMascot, PixelSkyBackdrop } from './components/PixelArt';
 import { LiquidGlassDock, type DockTabKey } from './components/LiquidGlassDock';
 import { DailyWheelModal } from './components/DailyWheelModal';
+import { MiniGamesModal } from './components/MiniGamesModal';
+import { NumerologistModal } from './components/NumerologistModal';
 import { DiscoverView } from './components/DiscoverView';
+import { PostsView } from './components/PostsView';
 import { BlindChatView } from './components/BlindChatView';
 import { LikesMatchesView } from './components/LikesMatchesView';
 import { RanksView } from './components/RanksView';
@@ -44,7 +52,7 @@ import { ProfileView } from './components/ProfileView';
 import { FilterModal } from './components/FilterModal';
 import { MatchModal } from './components/MatchModal';
 
-type TabKey = DockTabKey | 'profile';
+type TabKey = DockTabKey | 'plans' | 'ranks';
 
 export function App() {
   const [tab, setTab] = useState<TabKey>('discover');
@@ -54,6 +62,9 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [wheelModalOpen, setWheelModalOpen] = useState(false);
+  const [gamesModalOpen, setGamesModalOpen] = useState(false);
+  const [numerologistOpen, setNumerologistOpen] = useState(false);
+  const [numerologistPartner, setNumerologistPartner] = useState<Profile | null>(null);
   const [matchedProfile, setMatchedProfile] = useState<Profile | null>(null);
   const [blindSession, setBlindSession] = useState<BlindSessionState | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -137,7 +148,7 @@ export function App() {
 
   const handleSwipe = async (
     targetId: number,
-    action: 'like' | 'skip' | 'superlike',
+    action: 'like' | 'skip' | 'superlike' | 'anon_like',
     message?: string
   ) => {
     try {
@@ -145,6 +156,8 @@ export function App() {
       setData(res.bootstrap);
       if (res.matched && res.matchedProfile) {
         setMatchedProfile(res.matchedProfile);
+      } else if (action === 'anon_like') {
+        showToast('Анонимный лайк отправлен за 10 ⭐!');
       } else if (action === 'superlike') {
         showToast('Суперлайк отправлен!');
       } else if (message) {
@@ -153,10 +166,115 @@ export function App() {
     } catch (e) {
       const err = e as Error & { code?: string };
       showToast(err.message);
-      if (err.code === 'SWIPE_LIMIT' || err.code === 'NO_SUPERLIKES') {
+      if (err.code === 'SWIPE_LIMIT' || err.code === 'NO_SUPERLIKES' || err.code === 'NO_STARS') {
         setTab('plans');
       }
     }
+  };
+
+  const handleCreatePost = async (input: {
+    topic: Exclude<TopicKey, 'all'>;
+    text: string;
+    moodTheme: PostMoodTheme;
+  }) => {
+    try {
+      const res = await createPost(input);
+      setData(res.bootstrap);
+      showToast('Пост опубликован в ленте!');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Не удалось опубликовать пост');
+    }
+  };
+
+  const handleLikePost = async (postId: string, anonymous: boolean) => {
+    try {
+      const res = await likePost(postId, anonymous);
+      setData(res.bootstrap);
+      if (res.matched && res.matchedProfile) {
+        setMatchedProfile(res.matchedProfile);
+      } else if (anonymous) {
+        showToast('Анонимный лайк посту отправлен за 10 ⭐!');
+      }
+    } catch (e) {
+      const err = e as Error & { code?: string };
+      showToast(err.message);
+      if (err.code === 'NO_STARS') {
+        setTab('plans');
+      }
+    }
+  };
+
+  const handleClaimGameReward = async (
+    gameId: MiniGameId,
+    score: number,
+    partnerName?: string
+  ): Promise<{ awarded: boolean; rewardLabel: string; isNewRecord?: boolean } | null> => {
+    try {
+      const res = await claimMiniGameReward(gameId, score, partnerName);
+      setData(res.bootstrap);
+      if (res.awarded) {
+        showToast(
+          res.isNewRecord
+            ? `Новый рекорд! Награда: ${res.rewardLabel}!`
+            : `Награда за игру: ${res.rewardLabel}!`
+        );
+      } else if (res.isNewRecord) {
+        showToast(`Новый рекорд сохранён в Топе мини-игр (${score} очк.)!`);
+      }
+      return { awarded: res.awarded, rewardLabel: res.rewardLabel, isNewRecord: res.isNewRecord };
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Не удалось получить награду');
+      return null;
+    }
+  };
+
+  const handleSendSpecialGift = async (payload: {
+    targetUserId: number;
+    giftId: string;
+    isHidden?: boolean;
+    isTgRelay?: boolean;
+    note?: string;
+  }) => {
+    try {
+      const res = await sendSpecialGift(payload);
+      setData(res.bootstrap);
+      if (payload.isTgRelay) {
+        showToast(
+          payload.isHidden
+            ? 'Тайный Telegram-подарок передан боту на пересылку! 🎁'
+            : 'Telegram-подарок отправлен через бота получателю! 🎁'
+        );
+      } else if (payload.isHidden) {
+        showToast('Тайный сюрприз-бокс отправлен (-10 ⭐)!');
+      } else {
+        showToast('Пиксель-подарок отправлен!');
+      }
+      return { messages: res.messages, tgRelayDispatched: res.tgRelayDispatched };
+    } catch (e) {
+      const err = e as Error & { code?: string };
+      showToast(err.message);
+      if (err.code === 'NO_STARS' || err.code === 'TIER_REQUIRED') {
+        setTab('plans');
+      }
+      return null;
+    }
+  };
+
+  const handleUnboxGift = async (giftRecordId: string) => {
+    try {
+      const res = await unboxGift(giftRecordId);
+      setData(res.bootstrap);
+      showToast(`Распаковано: ${res.giftName} от ${res.senderRevealed}!`);
+      return { giftName: res.giftName, senderRevealed: res.senderRevealed };
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Не удалось распаковать подарок');
+      return null;
+    }
+  };
+
+  const handleOpenNumerologist = (partner: Profile | null = null) => {
+    setNumerologistPartner(partner);
+    setNumerologistOpen(true);
   };
 
   const handleRewind = async () => {
@@ -211,12 +329,15 @@ export function App() {
     }
   };
 
-  const handleBuyItem = async (itemId: 'boost_24h' | 'superlikes_5' | 'unlock_likes') => {
+  const handleBuyItem = async (
+    itemId: 'boost_24h' | 'superlikes_5' | 'unlock_likes' | 'stars_50'
+  ) => {
     try {
       const res = await buyOneTimeItem(itemId);
       setData(res.bootstrap);
       if (itemId === 'boost_24h') showToast('Буст на 24ч активирован! Анкета в топе.');
       else if (itemId === 'superlikes_5') showToast('+5 Суперлайков зачислено!');
+      else if (itemId === 'stars_50') showToast('+50 Telegram Stars ⭐ зачислено на баланс!');
       else {
         showToast('Входящие лайки открыты!');
         setLikesSubTab('likes');
@@ -322,177 +443,132 @@ export function App() {
     );
   }
 
-  const desktopNavItems: { id: DockTabKey; label: string }[] = [
-    { id: 'discover', label: 'Анкеты' },
-    { id: 'blind', label: 'Анонимка' },
-    { id: 'likes', label: 'Симпатии' },
-    { id: 'ranks', label: 'Ранги' },
-    { id: 'plans', label: 'Подписки' },
-  ];
-
   return (
     <div className="pixel-bg-pattern relative min-h-screen bg-[#FFF8EE] text-[#1D1A33] transition-colors dark:bg-[#11101E] dark:text-[#F6F5FF]">
       {/* Ambient 2D Pixel Sky Backdrop & Fullscreen 2D Particle Canvas */}
       <PixelSkyBackdrop />
       <PixelFxCanvas />
 
-      {/* Strict 3-Zone Top Bar: Brand — 5 Clean Desktop Links — 1 Profile Action */}
-      <header className="sticky top-0 z-30 border-b-2 border-[#262144]/15 bg-[#FFF8EE]/90 backdrop-blur-md dark:border-[#3D3669] dark:bg-[#11101E]/90">
-        <div className="mx-auto flex h-[48px] max-w-7xl items-center justify-between gap-6 px-4 lg:h-14 lg:px-8">
-          {/* Zone 1: Pixel Brand Wordmark */}
-          <button
-            type="button"
-            onClick={() => {
-              playPixelSfx('tap');
-              setTab('discover');
-            }}
-            className="inline-flex shrink-0 items-center gap-2 font-display text-xl font-bold tracking-tight text-[#1D1A33] whitespace-nowrap dark:text-white"
-          >
-            <PixelHeart className="h-5 w-5 text-[#FF3E6C] anim-pixel-heart" />
-            <span>MogVibe</span>
-          </button>
-
-          {/* Zone 2: 5 Single-Line Nav Links (Desktop) */}
-          <nav aria-label="Основная навигация" className="hidden items-center gap-7 lg:flex">
-            {desktopNavItems.map((item) => {
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    playPixelSfx('tap');
-                    setTab(item.id);
-                  }}
-                  className={`relative py-1 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'text-[#FF3E6C]'
-                      : 'text-[#5A557A] hover:text-[#1D1A33] dark:text-[#B4AFD6] dark:hover:text-white'
-                  }`}
-                >
-                  {item.label}
-                  {active && (
-                    <span className="absolute inset-x-0 -bottom-[17px] h-[3px] rounded-full bg-[#FF3E6C]" />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Zone 3: 1 Primary Profile Action */}
-          <div className="flex shrink-0 items-center">
-            <button
-              type="button"
-              onClick={() => {
-                playPixelSfx('tap');
-                setTab('profile');
-              }}
-              className={`pixel-btn inline-flex h-8 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap shrink-0 lg:h-9 lg:px-4 ${
-                tab === 'profile'
-                  ? 'bg-[#FF3E6C] text-white'
-                  : 'bg-[#1D1A33] text-white dark:bg-[#FFD147] dark:text-[#11101E]'
-              }`}
-            >
-              <User className="h-3.5 w-3.5" />
-              <span>Профиль</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Content Canvas */}
+      {/* Main Content Canvas — ZERO top bar, pure floating Liquid Glass bottom navigation */}
       <main className="relative z-10">
-        {tab === 'discover' && (
-          <DiscoverView
-            me={data.me}
-            feed={data.feed}
-            swipesToday={data.stats.swipesToday}
-            swipeLimit={data.stats.swipeLimit}
-            wheelSpinsLeft={data.stats.wheelSpinsLeft}
-            activeTopic={data.me.filters.topic}
-            onSelectTopic={(topic) => void handleSelectTopic(topic)}
-            onOpenFilters={() => setFilterModalOpen(true)}
-            onOpenWheel={() => setWheelModalOpen(true)}
-            onSwipe={handleSwipe}
-            onRewind={handleRewind}
-            onOpenBlind={() => setTab('blind')}
-            onOpenSubscriptions={() => setTab('plans')}
-            onOpenRanks={() => setTab('ranks')}
-            onResetFilters={handleApplyFilters}
-          />
-        )}
+        <div key={tab} className="anim-view-enter">
+          {tab === 'discover' && (
+            <DiscoverView
+              me={data.me}
+              feed={data.feed}
+              swipesToday={data.stats.swipesToday}
+              swipeLimit={data.stats.swipeLimit}
+              wheelSpinsLeft={data.stats.wheelSpinsLeft}
+              activeTopic={data.me.filters.topic}
+              onSelectTopic={(topic) => void handleSelectTopic(topic)}
+              onOpenFilters={() => setFilterModalOpen(true)}
+              onOpenGames={() => setGamesModalOpen(true)}
+              onOpenNumerologist={(partner) => handleOpenNumerologist(partner)}
+              onSwipe={handleSwipe}
+              onRewind={handleRewind}
+              onOpenBlind={() => setTab('blind')}
+              onOpenSubscriptions={() => setTab('plans')}
+              onOpenRanks={() => setTab('ranks')}
+              onResetFilters={handleApplyFilters}
+            />
+          )}
 
-        {tab === 'blind' && (
-          <BlindChatView
-            myUserId={data.me.userId}
-            myTier={data.me.subscriptionTier}
-            roomMessagesLeft={data.stats.roomMessagesLeft}
-            session={blindSession}
-            onStart={handleBlindStart}
-            onSendMessage={handleBlindSend}
-            onRequestReveal={handleBlindReveal}
-            onVote={handleBlindVote}
-            onOpenMatches={() => {
-              setLikesSubTab('matches');
-              setTab('likes');
-            }}
-            onOpenSubscriptions={() => setTab('plans')}
-            onRoomMatched={handleRoomMatched}
-            onToast={showToast}
-          />
-        )}
+          {tab === 'posts' && (
+            <PostsView
+              me={data.me}
+              posts={data.posts}
+              onCreatePost={handleCreatePost}
+              onLikePost={handleLikePost}
+              onOpenSubscriptions={() => setTab('plans')}
+              onOpenGames={() => setGamesModalOpen(true)}
+            />
+          )}
 
-        {tab === 'likes' && (
-          <LikesMatchesView
-            myUserId={data.me.userId}
-            myTier={data.me.subscriptionTier}
-            likesUnlocked={data.likesUnlocked}
-            incomingLikes={data.incomingLikes}
-            matches={data.matches}
-            initialSubTab={likesSubTab}
-            onRespondIncoming={handleRespondIncoming}
-            onUnlockLikes={() => setTab('plans')}
-            onRefreshMatches={handleRefreshMatches}
-            onToast={showToast}
-          />
-        )}
+          {tab === 'blind' && (
+            <BlindChatView
+              myUserId={data.me.userId}
+              myTier={data.me.subscriptionTier}
+              roomMessagesLeft={data.stats.roomMessagesLeft}
+              session={blindSession}
+              onStart={handleBlindStart}
+              onSendMessage={handleBlindSend}
+              onRequestReveal={handleBlindReveal}
+              onVote={handleBlindVote}
+              onOpenMatches={() => {
+                setLikesSubTab('matches');
+                setTab('likes');
+              }}
+              onOpenSubscriptions={() => setTab('plans')}
+              onRoomMatched={handleRoomMatched}
+              onToast={showToast}
+            />
+          )}
 
-        {tab === 'ranks' && (
-          <RanksView
-            me={data.me}
-            leaderboard={data.leaderboard}
-            onQuickLike={async (targetId) => {
-              await handleSwipe(targetId, 'like');
-            }}
-            onOpenSubscriptions={() => setTab('plans')}
-          />
-        )}
+          {tab === 'likes' && (
+            <LikesMatchesView
+              myUserId={data.me.userId}
+              myTier={data.me.subscriptionTier}
+              starsBalance={data.me.starsBalance}
+              likesUnlocked={data.likesUnlocked}
+              incomingLikes={data.incomingLikes}
+              matches={data.matches}
+              receivedGifts={data.receivedGifts}
+              initialSubTab={likesSubTab}
+              onRespondIncoming={handleRespondIncoming}
+              onUnlockLikes={() => setTab('plans')}
+              onRefreshMatches={handleRefreshMatches}
+              onSendSpecialGift={handleSendSpecialGift}
+              onUnboxGift={handleUnboxGift}
+              onOpenNumerologist={(partner) => handleOpenNumerologist(partner)}
+              onToast={showToast}
+            />
+          )}
 
-        {tab === 'plans' && (
-          <SubscriptionsView
-            currentTier={data.me.subscriptionTier}
-            onActivatePlan={handleActivatePlan}
-            onBuyOneTime={handleBuyItem}
-          />
-        )}
+          {tab === 'ranks' && (
+            <RanksView
+              me={data.me}
+              leaderboard={data.leaderboard}
+              onQuickLike={async (targetId) => {
+                await handleSwipe(targetId, 'like');
+              }}
+              onOpenSubscriptions={() => setTab('plans')}
+              onBack={() => setTab('profile')}
+            />
+          )}
 
-        {tab === 'profile' && (
-          <ProfileView
-            me={data.me}
-            stats={data.stats}
-            theme={theme}
-            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            onSaveProfile={handleSaveProfile}
-            onClaimReferral={handleClaimReferral}
-            onOpenSubscriptions={() => setTab('plans')}
-          />
-        )}
+          {tab === 'plans' && (
+            <SubscriptionsView
+              currentTier={data.me.subscriptionTier}
+              starsBalance={data.me.starsBalance}
+              onActivatePlan={handleActivatePlan}
+              onBuyOneTime={handleBuyItem}
+              onBack={() => setTab('profile')}
+            />
+          )}
+
+          {tab === 'profile' && (
+            <ProfileView
+              me={data.me}
+              stats={data.stats}
+              theme={theme}
+              onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              onSaveProfile={handleSaveProfile}
+              onClaimReferral={handleClaimReferral}
+              onOpenSubscriptions={() => setTab('plans')}
+              onOpenRanks={() => setTab('ranks')}
+              onOpenGames={() => setGamesModalOpen(true)}
+              onOpenNumerologist={() => handleOpenNumerologist(data.matches[0]?.profile ?? data.feed[0] ?? null)}
+            />
+          )}
+        </div>
       </main>
 
-      {/* Floating iOS 26 Liquid Glass Bottom Dock with Pixel Icons */}
+      {/* Floating iOS 26 Liquid Glass Bottom Dock: Посты · Аноним · Анкеты (center) · Чаты · Профиль */}
       <LiquidGlassDock
         activeTab={tab}
-        incomingCount={data.incomingLikes.length}
+        incomingCount={
+          data.incomingLikes.length + data.receivedGifts.filter((g) => !g.isUnboxed).length
+        }
         onSelect={(nextTab) => setTab(nextTab)}
       />
 
@@ -504,6 +580,37 @@ export function App() {
         onClose={() => setFilterModalOpen(false)}
         onApply={handleApplyFilters}
         onOpenPaywall={() => setTab('plans')}
+      />
+
+      <NumerologistModal
+        open={numerologistOpen}
+        me={data.me}
+        initialPartner={numerologistPartner}
+        candidates={[
+          ...data.matches.map((m) => m.profile),
+          ...data.feed.filter((f) => !data.matches.some((m) => m.profile.userId === f.userId)),
+        ]}
+        onClose={() => setNumerologistOpen(false)}
+        onOpenSubscriptions={() => {
+          setNumerologistOpen(false);
+          setTab('plans');
+        }}
+      />
+
+      <MiniGamesModal
+        open={gamesModalOpen}
+        me={data.me}
+        partners={[
+          ...data.matches.map((m) => m.profile),
+          ...data.feed.filter((f) => !data.matches.some((m) => m.profile.userId === f.userId)),
+        ]}
+        gameLeaderboard={data.gameLeaderboard}
+        gamesRewardsLeft={data.stats.gamesRewardsLeft}
+        wheelSpinsLeft={data.stats.wheelSpinsLeft}
+        onClose={() => setGamesModalOpen(false)}
+        onClaimReward={handleClaimGameReward}
+        onApplyMoodStatus={(mood) => handleSaveProfile({ moodStatus: mood })}
+        onOpenWheel={() => setWheelModalOpen(true)}
       />
 
       <DailyWheelModal

@@ -31,15 +31,25 @@ import {
   SMOKING_OPTIONS,
   TOPICS,
   ZODIAC_SIGNS,
+  calculateLifePathNumber,
   canAccessFeature,
   canUseTierItem,
   computeProfileCompleteness,
   computeZodiacCompatibility,
+  getLifePathArchetype,
   getRankByLikes,
 } from '../lib/domain';
 import { isPixelSfxEnabled, playPixelSfx, setPixelSfxEnabled } from '../lib/pixelAudio';
 import { emitPixelBurst } from './PixelFxCanvas';
-import { PixelCrown, PixelMascot, PixelSparkle } from './PixelArt';
+import {
+  PixelBolt,
+  PixelCrown,
+  PixelCrystalBallIcon,
+  PixelGamepadIcon,
+  PixelMascot,
+  PixelSparkle,
+  PixelStar,
+} from './PixelArt';
 import { ProfileMedia } from './ProfileMedia';
 
 interface ProfileViewProps {
@@ -52,12 +62,17 @@ interface ProfileViewProps {
     matchesCount: number;
     streakDays: number;
     referrals: number;
+    wheelSpinsLeft: number;
+    gamesRewardsLeft: number;
   };
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onSaveProfile: (patch: Partial<Profile>) => Promise<void>;
   onClaimReferral: () => Promise<void>;
   onOpenSubscriptions: () => void;
+  onOpenRanks: () => void;
+  onOpenGames: () => void;
+  onOpenNumerologist: () => void;
 }
 
 const FRAME_CLASS: Record<CardFrameId, string> = {
@@ -82,9 +97,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onSaveProfile,
   onClaimReferral,
   onOpenSubscriptions,
+  onOpenRanks,
+  onOpenGames,
+  onOpenNumerologist,
 }) => {
   const [name, setName] = useState(me.name);
   const [age, setAge] = useState(me.age);
+  const [birthDate, setBirthDate] = useState(me.birthDate || '2000-05-14');
   const [city, setCity] = useState(me.city);
   const [gender, setGender] = useState<Gender>(me.gender);
   const [goal, setGoal] = useState<GoalKey>(me.goal);
@@ -109,6 +128,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   useEffect(() => {
     setName(me.name);
     setAge(me.age);
+    setBirthDate(me.birthDate || '2000-05-14');
     setCity(me.city);
     setGender(me.gender);
     setGoal(me.goal);
@@ -125,6 +145,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setMoodStatus(me.moodStatus || MOOD_PRESETS[0]);
   }, [me]);
 
+  const myLifePath = calculateLifePathNumber(birthDate);
+  const myLifePathArchetype = getLifePathArchetype(myLifePath);
   const completeness = computeProfileCompleteness(me);
   const rank = getRankByLikes(me.likesCount);
   const compatResult = computeZodiacCompatibility(zodiac, compatSign);
@@ -159,6 +181,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       await onSaveProfile({
         name: name.trim(),
         age,
+        birthDate,
         city: city.trim(),
         gender,
         goal,
@@ -228,6 +251,101 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
           </button>
         </div>
+      </div>
+
+      {/* Primary Profile Hub: Тарифы (Plans), Нумеролог Аркадий, Ранги (Ranks), Мини-игры */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <button
+          type="button"
+          data-testid="profile-open-plans"
+          onClick={() => {
+            playPixelSfx('coin');
+            onOpenSubscriptions();
+          }}
+          className="pixel-btn flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#FF3E6C] to-[#FF6B8A] p-4 text-left text-white"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#11101E] bg-[#FFD147] text-[#11101E]">
+              <PixelBolt className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate font-display text-sm font-bold leading-tight">Тарифы и Stars</div>
+              <div className="mt-0.5 truncate text-xs text-white/90">
+                {TIER_SHORT[me.subscriptionTier]} · {me.starsBalance} ⭐
+              </div>
+            </div>
+          </div>
+          <span className="shrink-0 text-xs font-bold">→</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="profile-open-numerologist"
+          onClick={() => {
+            playPixelSfx('tap');
+            onOpenNumerologist();
+          }}
+          className="pixel-btn flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#6D28D9] to-[#A78BFA] p-4 text-left text-white"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#11101E] bg-[#141226] text-[#FFD147]">
+              <PixelCrystalBallIcon className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate font-display text-sm font-bold leading-tight">Нумеролог Аркадий</div>
+              <div className="mt-0.5 truncate text-xs text-white/90">
+                Число {myLifePath} · {myLifePathArchetype.title}
+              </div>
+            </div>
+          </div>
+          <span className="shrink-0 text-xs font-bold">→</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="profile-open-ranks"
+          onClick={() => {
+            playPixelSfx('tap');
+            onOpenRanks();
+          }}
+          className="pixel-btn flex items-center justify-between gap-3 rounded-2xl bg-[#FFFDF8] p-4 text-left text-[#1D1A33] dark:bg-[#1B1930] dark:text-white"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#11101E] bg-[#FFD147]/20 text-[#FFD147]">
+              <PixelCrown className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate font-display text-sm font-bold leading-tight">Ранги и Топ</div>
+              <div className="mt-0.5 truncate text-xs text-[#5A557A] dark:text-[#B4AFD6]">
+                {rank.name} · {me.likesCount} ♥
+              </div>
+            </div>
+          </div>
+          <span className="shrink-0 text-xs font-bold text-[#FFD147]">→</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="profile-open-games"
+          onClick={() => {
+            playPixelSfx('tap');
+            onOpenGames();
+          }}
+          className="pixel-btn flex items-center justify-between gap-3 rounded-2xl bg-[#FFFDF8] p-4 text-left text-[#1D1A33] dark:bg-[#1B1930] dark:text-white"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#11101E] bg-[#2CE8C6]/20 text-[#2CE8C6]">
+              <PixelGamepadIcon className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate font-display text-sm font-bold leading-tight">Мини-игры и Топ</div>
+              <div className="mt-0.5 truncate text-xs text-[#5A557A] dark:text-[#B4AFD6]">
+                Призы: {stats.gamesRewardsLeft}/3 · Колесо: {stats.wheelSpinsLeft}
+              </div>
+            </div>
+          </div>
+          <PixelStar className="h-5 w-5 shrink-0 text-[#FFD147]" />
+        </button>
       </div>
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -560,6 +678,24 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 value={age}
                 onChange={(e) => setAge(Number(e.target.value) || 25)}
                 className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-[#FFF6E8] px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label htmlFor="prof-birthdate" className="text-xs font-semibold">
+                  Дата рождения (для Нумеролога Аркадия)
+                </label>
+                <span className="font-pixel text-[11px] font-bold text-[#A78BFA]">
+                  Число пути: {myLifePath} · {myLifePathArchetype.title}
+                </span>
+              </div>
+              <input
+                id="prof-birthdate"
+                type="date"
+                value={birthDate}
+                onChange={(e) => setBirthDate(e.target.value)}
+                className="font-mono-num h-11 w-full rounded-xl border-2 border-[#A78BFA]/40 bg-[#FFF6E8] px-3.5 text-sm outline-none focus:border-[#A78BFA] dark:border-[#A78BFA]/40 dark:bg-[#141226]"
               />
             </div>
 

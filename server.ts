@@ -5,10 +5,13 @@ import { DatabaseSync } from 'node:sqlite';
 import express, { type Request, type Response } from 'express';
 import { createServer as createViteServer } from 'vite';
 import {
+  ANON_LIKE_STARS_COST,
   CARD_FRAMES,
+  HIDDEN_GIFT_STARS_COST,
   ONE_TIME_PRODUCTS,
   PIXEL_GIFTS,
   SUBSCRIPTION_PLANS,
+  TELEGRAM_STAR_GIFTS,
   WHEEL_REWARDS,
   canAccessFeature,
   canUseTierItem,
@@ -16,6 +19,7 @@ import {
   getDailyRoomMessagesLimit,
   getDailyWheelSpinsLimit,
   getEffectiveDailySwipeLimit,
+  getMiniGameRewardForScore,
   getPlanPrice,
   matchesFilters,
 } from './src/lib/domain';
@@ -26,11 +30,16 @@ import type {
   CardFrameId,
   ChatMessage,
   DrinkingHabit,
+  GameLeaderboardEntry,
   Gender,
+  GiftInboxItem,
   GoalKey,
   IncomingLikeItem,
   LookFor,
   MatchItem,
+  MiniGameId,
+  PostItem,
+  PostMoodTheme,
   Profile,
   SmokingHabit,
   SubscriptionTier,
@@ -178,6 +187,49 @@ function initDatabase(): void {
       is_vip INTEGER DEFAULT 0,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS posts (
+      id TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      topic TEXT NOT NULL DEFAULT 'romance',
+      text TEXT NOT NULL,
+      mood_theme TEXT NOT NULL DEFAULT 'sunset',
+      likes_count INTEGER DEFAULT 0,
+      anon_likes_count INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS post_likes (
+      post_id TEXT NOT NULL,
+      user_id INTEGER NOT NULL,
+      is_anonymous INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (post_id, user_id, is_anonymous)
+    );
+
+    CREATE TABLE IF NOT EXISTS game_scores (
+      user_id INTEGER NOT NULL,
+      game_id TEXT NOT NULL,
+      best_score INTEGER DEFAULT 0,
+      wins_count INTEGER DEFAULT 0,
+      partner_name TEXT DEFAULT '',
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (user_id, game_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS gifts (
+      id TEXT PRIMARY KEY,
+      from_user_id INTEGER NOT NULL,
+      to_user_id INTEGER NOT NULL,
+      gift_id TEXT NOT NULL,
+      gift_name TEXT NOT NULL,
+      is_hidden INTEGER DEFAULT 0,
+      is_tg_relay INTEGER DEFAULT 0,
+      is_unboxed INTEGER DEFAULT 0,
+      stars_cost INTEGER DEFAULT 0,
+      note TEXT DEFAULT '',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
   `);
 
   const alterColumns = [
@@ -224,15 +276,25 @@ function initDatabase(): void {
     "ALTER TABLE users ADD COLUMN filter_smoking TEXT DEFAULT ''",
     "ALTER TABLE users ADD COLUMN filter_drinking TEXT DEFAULT ''",
     'ALTER TABLE users ADD COLUMN filter_verified_only INTEGER DEFAULT 0',
+    'ALTER TABLE users ADD COLUMN filter_max_distance INTEGER DEFAULT 250',
+    "ALTER TABLE users ADD COLUMN filter_search_city TEXT DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN birth_date TEXT DEFAULT '2000-08-14'",
     "ALTER TABLE users ADD COLUMN mood_status TEXT DEFAULT 'Ищу кофе и прогулку'",
     "ALTER TABLE users ADD COLUMN card_frame TEXT DEFAULT 'classic'",
     'ALTER TABLE users ADD COLUMN wheel_spins_today INTEGER DEFAULT 0',
     "ALTER TABLE users ADD COLUMN wheel_spin_date TEXT DEFAULT ''",
     'ALTER TABLE users ADD COLUMN room_msgs_today INTEGER DEFAULT 0',
     "ALTER TABLE users ADD COLUMN room_msg_date TEXT DEFAULT ''",
+    'ALTER TABLE users ADD COLUMN stars_balance INTEGER DEFAULT 50',
+    'ALTER TABLE users ADD COLUMN games_won_today INTEGER DEFAULT 0',
+    "ALTER TABLE users ADD COLUMN games_won_date TEXT DEFAULT ''",
     'ALTER TABLE likes ADD COLUMN is_superlike INTEGER DEFAULT 0',
+    'ALTER TABLE likes ADD COLUMN is_anonymous INTEGER DEFAULT 0',
     "ALTER TABLE matches ADD COLUMN source TEXT DEFAULT 'swipe'",
     "ALTER TABLE chat_messages ADD COLUMN gift_id TEXT DEFAULT ''",
+    "ALTER TABLE chat_messages ADD COLUMN gift_record_id TEXT DEFAULT ''",
+    'ALTER TABLE chat_messages ADD COLUMN is_hidden_gift INTEGER DEFAULT 0',
+    'ALTER TABLE chat_messages ADD COLUMN is_tg_relay INTEGER DEFAULT 0',
     "ALTER TABLE web_blind_sessions ADD COLUMN mode TEXT DEFAULT 'spark'",
   ];
 
@@ -656,8 +718,8 @@ function seedDatabaseIfNeeded(): void {
       'INSERT OR IGNORE INTO likes (from_id, to_id, is_like, message, is_superlike) VALUES (?, 1, 1, ?, ?)'
     ).run(1004, 'Классный вкус, совпали бы по плейлисту!', 0);
     db.prepare(
-      'INSERT OR IGNORE INTO likes (from_id, to_id, is_like, message, is_superlike) VALUES (?, 1, 1, ?, ?)'
-    ).run(1007, null, 0);
+      'INSERT OR IGNORE INTO likes (from_id, to_id, is_like, message, is_superlike, is_anonymous) VALUES (?, 1, 1, ?, ?, ?)'
+    ).run(1007, 'Тайная симпатия за 10 ⭐ — угадай, кто я!', 0, 1);
   }
 
   // Seed 1 initial match
@@ -693,6 +755,127 @@ function seedDatabaseIfNeeded(): void {
       ).run(id, topic, senderId, alias, maskHue, text, isVip);
     }
   }
+
+  // Seed Community Posts feed
+  const postsCount = (db.prepare('SELECT COUNT(*) AS c FROM posts').get() as { c: number }).c;
+  if (postsCount === 0) {
+    const seedPosts: [string, number, string, string, string, number, number][] = [
+      [
+        'post_seed_1',
+        1001,
+        'romance',
+        'Нашла секретную кофейню на крыше с закатом как в 16-битном аниме! Кто пойдёт на фильтр и прогулку в пятницу? Жду лайк или анонимку',
+        'sunset',
+        24,
+        5,
+      ],
+      [
+        'post_seed_2',
+        1002,
+        'cinema_games',
+        'Ищу тиммейта в кооп на выходные: Stardew Valley, It Takes Two или настолки под неоновую лампу. Обещаю не воровать лут!',
+        'arcade',
+        19,
+        3,
+      ],
+      [
+        'post_seed_3',
+        1004,
+        'creative',
+        'Собрала новый синтвейв-плейлист для ночного города. Ставь сердечко, если хочешь обменяться любимыми треками в чате!',
+        'neon',
+        31,
+        7,
+      ],
+      [
+        'post_seed_4',
+        1005,
+        'sport',
+        'Утренняя пробежка вдоль набережной + двойной эспрессо = лучший старт дня. Кто в следующий раз составит компанию?',
+        'mint',
+        14,
+        2,
+      ],
+      [
+        'post_seed_5',
+        1006,
+        'travel',
+        'Беру билеты на спонтанный уикенд к морю! Пишите ваши любимые места, куда хочется улететь прямо сейчас.',
+        'gold',
+        22,
+        4,
+      ],
+      [
+        'post_seed_6',
+        1003,
+        'night_vibe',
+        'Ночной рамен в 23:00 и разговоры обо всём на свете — лучший формат первого знакомства. Согласны?',
+        'sunset',
+        17,
+        3,
+      ],
+    ];
+    for (const [id, uid, topic, text, theme, likesCnt, anonCnt] of seedPosts) {
+      db.prepare(
+        'INSERT OR IGNORE INTO posts (id, user_id, topic, text, mood_theme, likes_count, anon_likes_count) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(id, uid, topic, text, theme, likesCnt, anonCnt);
+    }
+  }
+
+  // Seed diverse realistic birth dates for Pythagorean Numerology readings
+  const birthMap: [number, string][] = [
+    [1, '2000-02-07'],
+    [1001, '2001-11-08'],
+    [1002, '1999-04-22'],
+    [1003, '2002-07-15'],
+    [1004, '1998-09-03'],
+    [1005, '2000-05-19'],
+    [1006, '1997-12-11'],
+    [1007, '2001-03-27'],
+    [1008, '1999-08-09'],
+    [1009, '2003-01-14'],
+    [1010, '1996-10-29'],
+    [1011, '2000-06-18'],
+    [1012, '1998-02-25'],
+  ];
+  for (const [uid, bdate] of birthMap) {
+    db.prepare(
+      "UPDATE users SET birth_date = ? WHERE user_id = ? AND (birth_date IS NULL OR birth_date = '' OR birth_date = '2000-08-14')"
+    ).run(bdate, uid);
+  }
+
+  // Seed competitive Arcade Game Leaderboard entries
+  const scoresCount = Number(
+    (db.prepare('SELECT COUNT(*) AS c FROM game_scores').get() as { c: number }).c
+  );
+  if (scoresCount === 0) {
+    const seedScores: [number, string, number, number, string][] = [
+      [1001, 'coop_duel', 240, 14, 'Кирилл'],
+      [1006, 'coop_duel', 215, 11, 'Алина'],
+      [1002, 'heart_catcher', 190, 9, ''],
+      [1005, 'coop_duel', 180, 8, 'Соня'],
+      [1003, 'heart_catcher', 165, 7, ''],
+      [1004, 'vibe_memory', 150, 6, ''],
+      [1007, 'coop_duel', 135, 5, 'Максим'],
+      [1, 'heart_catcher', 95, 2, ''],
+    ];
+    for (const [uid, gid, sc, wins, partner] of seedScores) {
+      db.prepare(
+        'INSERT OR IGNORE INTO game_scores (user_id, game_id, best_score, wins_count, partner_name) VALUES (?, ?, ?, ?, ?)'
+      ).run(uid, gid, sc, wins, partner);
+    }
+  }
+
+  // Seed one exciting Mystery Hidden Gift waiting to be unboxed!
+  const giftsCount = Number(
+    (db.prepare('SELECT COUNT(*) AS c FROM gifts WHERE to_user_id = 1').get() as { c: number }).c
+  );
+  if (giftsCount === 0) {
+    db.prepare(
+      `INSERT OR IGNORE INTO gifts (id, from_user_id, to_user_id, gift_id, gift_name, is_hidden, is_tg_relay, is_unboxed, stars_cost, note)
+       VALUES ('gift_seed_mystery_1', 1001, 1, 'tg_rose', 'Роза Telegram Stars', 1, 1, 0, 25, 'У нас нереальный вайб — угадай, от кого этот сюрприз! ✨')`
+    ).run();
+  }
 }
 
 initDatabase();
@@ -718,6 +901,8 @@ function rowToProfile(row: Record<string, unknown>): Profile {
     minAge: Number(row.min_age ?? 18),
     maxAge: Number(row.max_age ?? 40),
     cityOnly: Boolean(row.city_only),
+    maxDistanceKm: Number(row.filter_max_distance ?? 250),
+    searchCity: String(row.filter_search_city ?? ''),
     topic: ((row.filter_topic as TopicKey) || 'all'),
     minHeight: Number(row.filter_min_height ?? 145),
     maxHeight: Number(row.filter_max_height ?? 215),
@@ -734,6 +919,7 @@ function rowToProfile(row: Record<string, unknown>): Profile {
     username: String(row.username || `user_${row.user_id}`),
     name: String(row.name || 'Гость'),
     age: Number(row.age || 24),
+    birthDate: String(row.birth_date || '2000-08-14'),
     gender: (row.gender === 'f' ? 'f' : 'm') as Gender,
     lookFor: ((row.look_for as LookFor) || 'all'),
     goal: ((row.goal as GoalKey) || 'love'),
@@ -764,6 +950,7 @@ function rowToProfile(row: Record<string, unknown>): Profile {
     superlikesLeft: Number(row.superlikes_left ?? 1),
     boostsLeft: Number(row.boosts_left ?? 0),
     rewindsLeft: Number(row.rewinds_left ?? 1),
+    starsBalance: Number(row.stars_balance ?? 50),
     moodStatus: String(row.mood_status || 'Ищу кофе и прогулку'),
     cardFrame: ((row.card_frame as CardFrameId) || 'classic'),
     filters,
@@ -861,13 +1048,13 @@ function buildBootstrap(userId: number) {
   // Incoming likes (people who liked me, whom I haven't swiped yet)
   const rawIncoming = db
     .prepare(
-      `SELECT u.*, l.message AS like_message, l.is_superlike AS like_superlike, l.created_at AS like_created_at
+      `SELECT u.*, l.message AS like_message, l.is_superlike AS like_superlike, COALESCE(l.is_anonymous, 0) AS like_anonymous, l.created_at AS like_created_at
        FROM likes l
        JOIN users u ON u.user_id = l.from_id
        WHERE l.to_id = ?
          AND l.is_like = 1
          AND l.from_id NOT IN (SELECT to_id FROM likes WHERE from_id = ?)
-       ORDER BY l.is_superlike DESC, l.created_at DESC`
+       ORDER BY l.is_superlike DESC, l.is_anonymous DESC, l.created_at DESC`
     )
     .all(userId, userId) as Record<string, unknown>[];
 
@@ -875,6 +1062,7 @@ function buildBootstrap(userId: number) {
     profile: rowToProfile(r),
     message: r.like_message ? String(r.like_message) : null,
     isSuperlike: Boolean(r.like_superlike),
+    isAnonymous: Boolean(r.like_anonymous),
     createdAt: String(r.like_created_at || ''),
   }));
 
@@ -904,9 +1092,59 @@ function buildBootstrap(userId: number) {
       myShared,
       theirShared,
       bothShared: myShared && theirShared,
-      source: r.source === 'blind' ? 'blind' : r.source === 'room' ? 'room' : 'swipe',
+      source:
+        r.source === 'blind'
+          ? 'blind'
+          : r.source === 'room'
+            ? 'room'
+            : r.source === 'post'
+              ? 'post'
+              : 'swipe',
       lastMessage: lastMsgRow?.text ?? null,
       createdAt: String(r.match_created_at || ''),
+    };
+  });
+
+  // Community Posts Feed
+  const rawPosts = db
+    .prepare(
+      `SELECT p.id AS post_id, p.topic AS post_topic, p.text AS post_text, p.mood_theme AS post_mood_theme,
+              p.likes_count AS post_likes_count, p.anon_likes_count AS post_anon_likes_count, p.created_at AS post_created_at,
+              u.*
+       FROM posts p
+       JOIN users u ON u.user_id = p.user_id
+       WHERE COALESCE(u.is_blocked, 0) = 0
+       ORDER BY p.rowid DESC
+       LIMIT 40`
+    )
+    .all() as Record<string, unknown>[];
+
+  const myPostLikes = db
+    .prepare('SELECT post_id, is_anonymous FROM post_likes WHERE user_id = ?')
+    .all(userId) as { post_id: string; is_anonymous: number }[];
+  const likedPostsSet = new Set(myPostLikes.filter((x) => !x.is_anonymous).map((x) => x.post_id));
+  const anonLikedPostsSet = new Set(myPostLikes.filter((x) => Boolean(x.is_anonymous)).map((x) => x.post_id));
+
+  const posts: PostItem[] = rawPosts.map((r) => {
+    const author = rowToProfile(r);
+    return {
+      id: String(r.post_id),
+      userId: author.userId,
+      authorName: author.name,
+      authorAge: author.age,
+      authorCity: author.city,
+      authorAvatar: author.photos[0] || '',
+      authorVerified: author.isVerified,
+      authorLikesCount: author.likesCount,
+      authorCardFrame: author.cardFrame,
+      topic: ((r.post_topic as Exclude<TopicKey, 'all'>) || 'romance'),
+      text: String(r.post_text || ''),
+      moodTheme: ((r.post_mood_theme as PostMoodTheme) || 'sunset'),
+      likesCount: Number(r.post_likes_count ?? 0),
+      anonLikesCount: Number(r.post_anon_likes_count ?? 0),
+      likedByMe: likedPostsSet.has(String(r.post_id)),
+      anonLikedByMe: anonLikedPostsSet.has(String(r.post_id)),
+      createdAt: String(r.post_created_at || ''),
     };
   });
 
@@ -918,6 +1156,68 @@ function buildBootstrap(userId: number) {
     .all() as Record<string, unknown>[];
   const leaderboard = rawLeaderboard.map(rowToProfile);
 
+  // Game Arcade Leaderboard (best scores across mini-games)
+  const rawGameScores = db
+    .prepare(
+      `SELECT gs.user_id, gs.game_id, gs.best_score, gs.wins_count, gs.partner_name, u.*
+       FROM game_scores gs
+       JOIN users u ON u.user_id = gs.user_id
+       WHERE COALESCE(u.is_blocked, 0) = 0
+       ORDER BY gs.best_score DESC, gs.wins_count DESC
+       LIMIT 24`
+    )
+    .all() as Record<string, unknown>[];
+
+  const gameLeaderboard: GameLeaderboardEntry[] = rawGameScores.map((r) => {
+    const p = rowToProfile(r);
+    return {
+      userId: p.userId,
+      name: p.name,
+      age: p.age,
+      city: p.city,
+      avatar: p.photos[0] || '',
+      cardFrame: p.cardFrame,
+      bestScore: Number(r.best_score ?? 0),
+      totalWins: Number(r.wins_count ?? 0),
+      topGame: ((r.game_id as MiniGameId) || 'heart_catcher'),
+      partnerName: r.partner_name ? String(r.partner_name) : undefined,
+    };
+  });
+
+  // Received Gifts (Hidden Mystery Boxes & Telegram Relay Gifts)
+  const rawGifts = db
+    .prepare(
+      `SELECT g.*, u.name AS sender_name, u.photos_json AS sender_photos, u.photo_id AS sender_photo_id
+       FROM gifts g
+       LEFT JOIN users u ON u.user_id = g.from_user_id
+       WHERE g.to_user_id = ?
+       ORDER BY g.is_unboxed ASC, g.rowid DESC
+       LIMIT 20`
+    )
+    .all(userId) as Record<string, unknown>[];
+
+  const receivedGifts: GiftInboxItem[] = rawGifts.map((r) => {
+    const sPhotos = safeJsonArray(r.sender_photos);
+    const sAvatar = sPhotos[0] || (typeof r.sender_photo_id === 'string' && r.sender_photo_id.startsWith('/') ? r.sender_photo_id : '');
+    const isHidden = Boolean(r.is_hidden);
+    const isUnboxed = Boolean(r.is_unboxed);
+    return {
+      id: String(r.id),
+      fromUserId: Number(r.from_user_id),
+      toUserId: Number(r.to_user_id),
+      senderName: isHidden && !isUnboxed ? 'Тайный поклонник' : String(r.sender_name || 'Участник'),
+      senderAvatar: isHidden && !isUnboxed ? '' : sAvatar,
+      giftId: String(r.gift_id),
+      giftName: String(r.gift_name),
+      isHidden,
+      isTgRelay: Boolean(r.is_tg_relay),
+      isUnboxed,
+      starsCost: Number(r.stars_cost ?? 0),
+      note: String(r.note || ''),
+      createdAt: String(r.created_at || ''),
+    };
+  });
+
   const todayIso = new Date().toISOString().slice(0, 10);
   const wheelSpinsMax = getDailyWheelSpinsLimit(me.subscriptionTier);
   const wheelUsed = String(meRow.wheel_spin_date || '') === todayIso ? Number(meRow.wheel_spins_today || 0) : 0;
@@ -926,6 +1226,9 @@ function buildBootstrap(userId: number) {
   const roomLimit = getDailyRoomMessagesLimit(me.subscriptionTier);
   const roomUsed = String(meRow.room_msg_date || '') === todayIso ? Number(meRow.room_msgs_today || 0) : 0;
   const roomMessagesLeft = roomLimit >= 9000 ? 9999 : Math.max(0, roomLimit - roomUsed);
+
+  const gamesUsedToday = String(meRow.games_won_date || '') === todayIso ? Number(meRow.games_won_today || 0) : 0;
+  const gamesRewardsLeft = Math.max(0, 3 - gamesUsedToday);
 
   return {
     me,
@@ -941,18 +1244,29 @@ function buildBootstrap(userId: number) {
       wheelSpinsLeft,
       wheelSpinsMax,
       roomMessagesLeft,
+      gamesRewardsLeft,
     },
     feed,
     totalCandidatesCount: allUnseenProfiles.length,
     incomingLikes,
     matches,
     leaderboard,
+    posts,
+    gameLeaderboard,
+    receivedGifts,
   };
 }
 
 function getRoomMessages(roomKey: string): ChatMessage[] {
   const rows = db
-    .prepare('SELECT id, sender_id, text, is_system, gift_id, created_at FROM chat_messages WHERE room_key = ? ORDER BY rowid ASC')
+    .prepare(
+      `SELECT m.id, m.sender_id, m.text, m.is_system, m.gift_id, m.gift_record_id, m.is_hidden_gift, m.is_tg_relay, m.created_at,
+              COALESCE(g.is_unboxed, 1) AS gift_unboxed
+       FROM chat_messages m
+       LEFT JOIN gifts g ON g.id = m.gift_record_id
+       WHERE m.room_key = ?
+       ORDER BY m.rowid ASC`
+    )
     .all(roomKey) as Record<string, unknown>[];
   return rows.map((r) => ({
     id: String(r.id),
@@ -960,6 +1274,10 @@ function getRoomMessages(roomKey: string): ChatMessage[] {
     text: String(r.text),
     isSystem: Boolean(r.is_system),
     giftId: r.gift_id ? String(r.gift_id) : undefined,
+    giftRecordId: r.gift_record_id ? String(r.gift_record_id) : undefined,
+    isHiddenGift: Boolean(r.is_hidden_gift),
+    isTgRelay: Boolean(r.is_tg_relay),
+    isUnboxed: Boolean(r.gift_unboxed),
     createdAt: String(r.created_at),
   }));
 }
@@ -984,10 +1302,10 @@ async function startServer() {
     const userId = resolveUserId(req);
     const { targetId, action, message } = req.body as {
       targetId?: number;
-      action?: 'like' | 'skip' | 'superlike';
+      action?: 'like' | 'skip' | 'superlike' | 'anon_like';
       message?: string;
     };
-    if (!targetId || !action || !['like', 'skip', 'superlike'].includes(action)) {
+    if (!targetId || !action || !['like', 'skip', 'superlike', 'anon_like'].includes(action)) {
       res.status(400).json({ error: 'Некорректные параметры свайпа' });
       return;
     }
@@ -1011,8 +1329,27 @@ async function startServer() {
       return;
     }
 
-    const isLike = action === 'like' || action === 'superlike';
+    const isLike = action === 'like' || action === 'superlike' || action === 'anon_like';
     const isSuperlike = action === 'superlike';
+    const isAnonymous = action === 'anon_like';
+
+    if (isAnonymous) {
+      if (me.starsBalance < ANON_LIKE_STARS_COST) {
+        res.status(402).json({
+          error: `Нужно ${ANON_LIKE_STARS_COST} ⭐ для анонимного лайка — пополни Stars в Тарифах!`,
+          code: 'NO_STARS',
+        });
+        return;
+      }
+      db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?').run(
+        ANON_LIKE_STARS_COST,
+        userId
+      );
+      const chargeId = `web_anon_card_${userId}_${targetId}_${Date.now()}`;
+      db.prepare(
+        "INSERT OR IGNORE INTO payments (user_id, charge_id, payload, amount, currency) VALUES (?, ?, ?, ?, 'XTR')"
+      ).run(userId, chargeId, `stars:anon_like:${targetId}`, ANON_LIKE_STARS_COST);
+    }
 
     if (isSuperlike && me.subscriptionTier !== 'premium') {
       if (me.superlikesLeft <= 0) {
@@ -1025,14 +1362,15 @@ async function startServer() {
     const cleanMsg = typeof message === 'string' && message.trim() ? message.trim().slice(0, 200) : null;
 
     db.prepare(
-      `INSERT INTO likes (from_id, to_id, is_like, message, is_superlike)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO likes (from_id, to_id, is_like, message, is_superlike, is_anonymous)
+       VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(from_id, to_id) DO UPDATE SET
          is_like = excluded.is_like,
          message = excluded.message,
          is_superlike = excluded.is_superlike,
+         is_anonymous = excluded.is_anonymous,
          created_at = CURRENT_TIMESTAMP`
-    ).run(userId, targetId, isLike ? 1 : 0, cleanMsg, isSuperlike ? 1 : 0);
+    ).run(userId, targetId, isLike ? 1 : 0, cleanMsg, isSuperlike ? 1 : 0, isAnonymous ? 1 : 0);
 
     let matched = false;
     if (isLike) {
@@ -1043,7 +1381,8 @@ async function startServer() {
         .prepare('SELECT 1 FROM likes WHERE from_id = ? AND to_id = ? AND is_like = 1')
         .get(targetId, userId);
 
-      const shouldAutoMatch = Boolean(mutual) || isSuperlike || targetId === 1001 || targetId === 1003;
+      const shouldAutoMatch =
+        Boolean(mutual) || (!isAnonymous && (isSuperlike || targetId === 1001 || targetId === 1003));
       if (shouldAutoMatch) {
         if (!mutual) {
           db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (?, ?, 1)').run(targetId, userId);
@@ -1090,6 +1429,7 @@ async function startServer() {
 
   app.post('/api/filters', (req: Request, res: Response) => {
     const userId = resolveUserId(req);
+    const me = getProfileById(userId);
     const f = req.body as Partial<UserFilters>;
     const minAge = Math.max(16, Math.min(99, Number(f.minAge ?? 18)));
     const maxAge = Math.max(minAge, Math.min(99, Number(f.maxAge ?? 40)));
@@ -1097,6 +1437,11 @@ async function startServer() {
     const maxHeight = Math.max(minHeight, Math.min(230, Number(f.maxHeight ?? 215)));
     const minWeight = Math.max(35, Math.min(180, Number(f.minWeight ?? 40)));
     const maxWeight = Math.max(minWeight, Math.min(180, Number(f.maxWeight ?? 130)));
+    const maxDistance = Math.max(5, Math.min(250, Number(f.maxDistanceKm ?? 250)));
+
+    const requestedCity = String(f.searchCity || '').trim().slice(0, 50);
+    const canTeleport = me ? canAccessFeature(me.subscriptionTier, 'city_teleport') : false;
+    const searchCity = canTeleport ? requestedCity : '';
 
     db.prepare(
       `UPDATE users SET
@@ -1104,6 +1449,8 @@ async function startServer() {
         min_age = ?,
         max_age = ?,
         city_only = ?,
+        filter_max_distance = ?,
+        filter_search_city = ?,
         filter_topic = ?,
         filter_min_height = ?,
         filter_max_height = ?,
@@ -1119,6 +1466,8 @@ async function startServer() {
       minAge,
       maxAge,
       f.cityOnly ? 1 : 0,
+      maxDistance,
+      searchCity,
       f.topic || 'all',
       minHeight,
       maxHeight,
@@ -1145,6 +1494,10 @@ async function startServer() {
 
     const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 40) : me.name;
     const age = Number.isFinite(Number(body.age)) ? Math.max(16, Math.min(99, Number(body.age))) : me.age;
+    const birthDate =
+      typeof body.birthDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.birthDate.trim())
+        ? body.birthDate.trim()
+        : me.birthDate;
     const city = typeof body.city === 'string' && body.city.trim() ? body.city.trim().slice(0, 50) : me.city;
     const bio = typeof body.bio === 'string' ? body.bio.trim().slice(0, 320) : me.bio;
     const heightCm = Number.isFinite(Number(body.heightCm))
@@ -1182,7 +1535,7 @@ async function startServer() {
 
     db.prepare(
       `UPDATE users SET
-        name = ?, age = ?, gender = ?, city = ?, bio = ?, goal = ?, topic = ?,
+        name = ?, age = ?, birth_date = ?, gender = ?, city = ?, bio = ?, goal = ?, topic = ?,
         zodiac = ?, height = ?, height_cm = ?, weight_kg = ?, body_type = ?,
         smoking = ?, drinking = ?, habits = ?, occupation = ?, interests_json = ?,
         is_active = ?, is_verified = ?, is_incognito = ?, mood_status = ?, card_frame = ?, last_seen = CURRENT_TIMESTAMP
@@ -1190,6 +1543,7 @@ async function startServer() {
     ).run(
       name,
       age,
+      birthDate,
       gender,
       city,
       bio,
@@ -1270,6 +1624,8 @@ async function startServer() {
       db.prepare('UPDATE users SET superlikes_left = COALESCE(superlikes_left, 0) + 5 WHERE user_id = ?').run(userId);
     } else if (itemId === 'unlock_likes') {
       db.prepare('UPDATE users SET likes_unlocked = 1 WHERE user_id = ?').run(userId);
+    } else if (itemId === 'stars_50') {
+      db.prepare('UPDATE users SET stars_balance = COALESCE(stars_balance, 50) + 50 WHERE user_id = ?').run(userId);
     }
 
     const chargeId = `web_item_${userId}_${itemId}_${Date.now()}`;
@@ -1871,6 +2227,399 @@ async function startServer() {
     });
   });
 
+  // ── Community Posts Feed & 10-Star Anonymous Post Likes ────────────────────
+
+  app.post('/api/posts', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const topic = String(req.body?.topic || 'romance').slice(0, 32);
+    const text = String(req.body?.text || '').trim().slice(0, 280);
+    const rawTheme = String(req.body?.moodTheme || 'sunset');
+    const validThemes: PostMoodTheme[] = ['sunset', 'neon', 'arcade', 'mint', 'gold', 'violet'];
+    const moodTheme: PostMoodTheme = validThemes.includes(rawTheme as PostMoodTheme)
+      ? (rawTheme as PostMoodTheme)
+      : 'sunset';
+
+    if (text.length < 2) {
+      res.status(400).json({ error: 'Напиши хотя бы пару слов для поста' });
+      return;
+    }
+
+    const postId = `post_${userId}_${Date.now()}`;
+    db.prepare(
+      'INSERT INTO posts (id, user_id, topic, text, mood_theme, likes_count, anon_likes_count) VALUES (?, ?, ?, ?, ?, 0, 0)'
+    ).run(postId, userId, topic, text, moodTheme);
+
+    res.json({ postId, bootstrap: buildBootstrap(userId) });
+  });
+
+  app.post('/api/posts/:postId/like', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const postId = String(req.params.postId || '');
+    const anonymous = Boolean(req.body?.anonymous);
+
+    const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId) as Record<string, unknown> | undefined;
+    if (!post) {
+      res.status(404).json({ error: 'Пост не найден' });
+      return;
+    }
+    const authorId = Number(post.user_id);
+
+    const me = getProfileById(userId);
+    if (!me) {
+      res.status(404).json({ error: 'Профиль не найден' });
+      return;
+    }
+
+    let matched = false;
+    let matchedProfile: Profile | null = null;
+
+    if (anonymous) {
+      const existingAnon = db
+        .prepare('SELECT 1 FROM post_likes WHERE post_id = ? AND user_id = ? AND is_anonymous = 1')
+        .get(postId, userId);
+      if (existingAnon) {
+        res.status(400).json({ error: 'Ты уже отправил(а) анонимный лайк этому посту' });
+        return;
+      }
+      if (me.starsBalance < ANON_LIKE_STARS_COST) {
+        res.status(402).json({
+          error: `Нужно ${ANON_LIKE_STARS_COST} ⭐ для анонимного лайка — пополни Stars в Тарифах!`,
+          code: 'NO_STARS',
+        });
+        return;
+      }
+      db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?').run(
+        ANON_LIKE_STARS_COST,
+        userId
+      );
+      db.prepare('INSERT INTO post_likes (post_id, user_id, is_anonymous) VALUES (?, ?, 1)').run(postId, userId);
+      db.prepare('UPDATE posts SET anon_likes_count = COALESCE(anon_likes_count, 0) + 1 WHERE id = ?').run(postId);
+
+      const chargeId = `web_anon_post_${userId}_${postId}_${Date.now()}`;
+      db.prepare(
+        "INSERT OR IGNORE INTO payments (user_id, charge_id, payload, amount, currency) VALUES (?, ?, ?, ?, 'XTR')"
+      ).run(userId, chargeId, `stars:anon_post_like:${postId}`, ANON_LIKE_STARS_COST);
+
+      if (authorId !== userId) {
+        db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?').run(authorId);
+        db.prepare(
+          `INSERT INTO likes (from_id, to_id, is_like, message, is_anonymous) VALUES (?, ?, 1, ?, 1)
+           ON CONFLICT(from_id, to_id) DO UPDATE SET is_like = 1, is_anonymous = 1, created_at = CURRENT_TIMESTAMP`
+        ).run(userId, authorId, 'Анонимный лайк твоему посту (10 ⭐)');
+      }
+    } else {
+      const existing = db
+        .prepare('SELECT 1 FROM post_likes WHERE post_id = ? AND user_id = ? AND is_anonymous = 0')
+        .get(postId, userId);
+      if (existing) {
+        db.prepare('DELETE FROM post_likes WHERE post_id = ? AND user_id = ? AND is_anonymous = 0').run(postId, userId);
+        db.prepare('UPDATE posts SET likes_count = MAX(0, COALESCE(likes_count, 0) - 1) WHERE id = ?').run(postId);
+      } else {
+        db.prepare('INSERT INTO post_likes (post_id, user_id, is_anonymous) VALUES (?, ?, 0)').run(postId, userId);
+        db.prepare('UPDATE posts SET likes_count = COALESCE(likes_count, 0) + 1 WHERE id = ?').run(postId);
+
+        if (authorId !== userId) {
+          db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?').run(authorId);
+          db.prepare(
+            `INSERT INTO likes (from_id, to_id, is_like, message, is_anonymous) VALUES (?, ?, 1, ?, 0)
+             ON CONFLICT(from_id, to_id) DO UPDATE SET is_like = 1, created_at = CURRENT_TIMESTAMP`
+          ).run(userId, authorId, 'Лайк твоему посту в ленте');
+
+          const mutual = db
+            .prepare('SELECT 1 FROM likes WHERE from_id = ? AND to_id = ? AND is_like = 1')
+            .get(authorId, userId);
+          if (mutual) {
+            const [u1, u2] = [userId, authorId].sort((a, b) => a - b);
+            db.prepare("INSERT OR IGNORE INTO matches (user1_id, user2_id, source) VALUES (?, ?, 'post')").run(u1, u2);
+            matched = true;
+            matchedProfile = getProfileById(authorId);
+          }
+        }
+      }
+    }
+
+    res.json({
+      matched,
+      matchedProfile,
+      bootstrap: buildBootstrap(userId),
+    });
+  });
+
+  // ── 2D Pixel Mini-Games Reward & Leaderboard Endpoint ──────────────────────
+
+  app.post('/api/games/reward', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const rawGame = String(req.body?.gameId || '');
+    const score = Math.max(0, Math.min(9999, Number(req.body?.score || 0)));
+    const partnerName = String(req.body?.partnerName || '').trim().slice(0, 40);
+    const validGames: MiniGameId[] = ['coop_duel', 'heart_catcher', 'vibe_memory', 'vibe_blitz'];
+    if (!validGames.includes(rawGame as MiniGameId)) {
+      res.status(400).json({ error: 'Неизвестная мини-игра' });
+      return;
+    }
+
+    const reward = getMiniGameRewardForScore(rawGame as MiniGameId, score);
+
+    // Always record best score & win count in game_scores leaderboard
+    const prevRow = db
+      .prepare('SELECT best_score, wins_count FROM game_scores WHERE user_id = ? AND game_id = ?')
+      .get(userId, rawGame) as { best_score: number; wins_count: number } | undefined;
+    const prevBest = prevRow?.best_score ?? 0;
+    const isNewRecord = score > prevBest;
+    const nextBest = Math.max(prevBest, score);
+    const nextWins = (prevRow?.wins_count ?? 0) + (reward.won ? 1 : 0);
+
+    db.prepare(
+      `INSERT INTO game_scores (user_id, game_id, best_score, wins_count, partner_name, updated_at)
+       VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+       ON CONFLICT(user_id, game_id) DO UPDATE SET
+         best_score = MAX(game_scores.best_score, excluded.best_score),
+         wins_count = game_scores.wins_count + ?,
+         partner_name = CASE WHEN excluded.partner_name != '' THEN excluded.partner_name ELSE game_scores.partner_name END,
+         updated_at = CURRENT_TIMESTAMP`
+    ).run(userId, rawGame, nextBest, nextWins, partnerName, reward.won ? 1 : 0);
+
+    const meRow = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as Record<string, unknown>;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const usedToday = String(meRow.games_won_date || '') === todayIso ? Number(meRow.games_won_today || 0) : 0;
+
+    if (usedToday >= 3) {
+      res.json({
+        awarded: false,
+        isNewRecord,
+        rewardLabel: isNewRecord
+          ? `Новый личный рекорд (${score}) записан в Топ Игроков!`
+          : 'Дневной лимит призов (3/3) получен — играй ради рекорда!',
+        bootstrap: buildBootstrap(userId),
+      });
+      return;
+    }
+
+    if (!reward.won) {
+      res.json({
+        awarded: false,
+        isNewRecord,
+        rewardLabel: reward.label,
+        bootstrap: buildBootstrap(userId),
+      });
+      return;
+    }
+
+    db.prepare(
+      `UPDATE users SET
+        bonus_swipes = COALESCE(bonus_swipes, 0) + ?,
+        likes_count = COALESCE(likes_count, 0) + ?,
+        stars_balance = COALESCE(stars_balance, 50) + ?,
+        games_won_today = ?,
+        games_won_date = ?
+       WHERE user_id = ?`
+    ).run(reward.swipes, reward.likes, reward.stars, usedToday + 1, todayIso, userId);
+
+    res.json({
+      awarded: true,
+      isNewRecord,
+      rewardLabel: reward.label,
+      bootstrap: buildBootstrap(userId),
+    });
+  });
+
+  // ── Hidden Mystery Gifts & Telegram Star Gift Relay via Bot ────────────────
+
+  app.post('/api/gifts/send', async (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const targetUserId = Number(req.body?.targetUserId || 0);
+    const giftId = String(req.body?.giftId || '');
+    const isHidden = Boolean(req.body?.isHidden);
+    const isTgRelay = Boolean(req.body?.isTgRelay);
+    const note = String(req.body?.note || '').trim().slice(0, 180);
+
+    const me = getProfileById(userId);
+    const target = getProfileById(targetUserId);
+    if (!me || !target || targetUserId === userId) {
+      res.status(404).json({ error: 'Получатель не найден' });
+      return;
+    }
+
+    const tgGift = TELEGRAM_STAR_GIFTS.find((g) => g.id === giftId);
+    const pixelGift = PIXEL_GIFTS.find((g) => g.id === giftId);
+
+    if (!tgGift && !pixelGift) {
+      res.status(400).json({ error: 'Подарок не найден' });
+      return;
+    }
+
+    let starsCost = 0;
+    let giftName = '';
+    let likesBoost = 1;
+
+    if (tgGift) {
+      starsCost = tgGift.stars + (isHidden ? HIDDEN_GIFT_STARS_COST : 0);
+      giftName = tgGift.name;
+      likesBoost = tgGift.likesBoost;
+    } else if (pixelGift) {
+      if (!canUseTierItem(me.subscriptionTier, pixelGift.minTier)) {
+        res.status(402).json({
+          error: `Подарок «${pixelGift.name}» доступен на тарифе ${pixelGift.minTier.toUpperCase()}`,
+          code: 'TIER_REQUIRED',
+        });
+        return;
+      }
+      starsCost = isHidden ? HIDDEN_GIFT_STARS_COST : 0;
+      giftName = pixelGift.name;
+      likesBoost = pixelGift.likesBoost;
+    }
+
+    if (starsCost > 0 && me.starsBalance < starsCost) {
+      res.status(402).json({
+        error: `Недостаточно Stars (нужно ${starsCost} ⭐, у тебя ${me.starsBalance} ⭐) — пополни баланс в Тарифах!`,
+        code: 'NO_STARS',
+      });
+      return;
+    }
+
+    if (starsCost > 0) {
+      db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?').run(
+        starsCost,
+        userId
+      );
+      db.prepare(
+        "INSERT OR IGNORE INTO payments (user_id, charge_id, payload, amount, currency) VALUES (?, ?, ?, ?, 'XTR')"
+      ).run(userId, `web_gift_${userId}_${Date.now()}`, `gift:${giftId}:${isHidden ? 'hidden' : 'open'}`, starsCost);
+    }
+
+    const giftRecordId = `gift_${userId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    db.prepare(
+      `INSERT INTO gifts (id, from_user_id, to_user_id, gift_id, gift_name, is_hidden, is_tg_relay, is_unboxed, stars_cost, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      giftRecordId,
+      userId,
+      targetUserId,
+      giftId,
+      giftName,
+      isHidden ? 1 : 0,
+      isTgRelay || Boolean(tgGift) ? 1 : 0,
+      isHidden ? 0 : 1,
+      starsCost,
+      note
+    );
+
+    db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + ? WHERE user_id = ?').run(
+      likesBoost,
+      targetUserId
+    );
+
+    // If matched, also post a gift card into the match chat!
+    const [a, b] = [userId, targetUserId].sort((x, y) => x - y);
+    const roomKey = `match:${a}:${b}`;
+    const isMatched = db.prepare('SELECT 1 FROM matches WHERE user1_id = ? AND user2_id = ?').get(a, b);
+    let updatedMessages: ChatMessage[] | undefined;
+
+    if (isMatched) {
+      const msgText = isHidden
+        ? `🎁 Тайный сюрприз-бокс${tgGift ? ' через Telegram-бота' : ''}! ${note ? `«${note}»` : 'Нажми, чтобы распаковать!'}`
+        : `${tgGift ? `${tgGift.emoji} ` : ''}Подарил(а) «${giftName}»${tgGift ? ' (переслано через Telegram-бота)' : ''}! ${note ? `«${note}»` : `(+${likesBoost} к рангу)`}`;
+      db.prepare(
+        `INSERT INTO chat_messages (id, room_key, sender_id, text, gift_id, gift_record_id, is_hidden_gift, is_tg_relay)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        `g_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        roomKey,
+        userId,
+        msgText,
+        giftId,
+        giftRecordId,
+        isHidden ? 1 : 0,
+        isTgRelay || Boolean(tgGift) ? 1 : 0
+      );
+
+      if (targetUserId >= 1000) {
+        const thanks = isHidden
+          ? `Вау!! Интрига дня — тайный подарок! Уже жму распаковать 🎁✨`
+          : tgGift
+            ? `Ого, настоящий Telegram-подарок «${giftName}» прямо через бота!! Это безумно приятно 💖`
+            : `Спасибо за «${giftName}»! Это лучший пиксель-сюрприз сегодня ✨`;
+        db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
+          `gr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          roomKey,
+          targetUserId,
+          thanks
+        );
+      }
+      updatedMessages = getRoomMessages(roomKey);
+    }
+
+    // Optional real Telegram Bot API relay when BOT_TOKEN is configured and recipient is a real Telegram ID
+    let tgRelayDispatched = false;
+    if ((isTgRelay || tgGift) && BOT_TOKEN && targetUserId > 10000) {
+      try {
+        if (tgGift) {
+          const tgRes = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendGift`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              user_id: targetUserId,
+              gift_id: tgGift.tgGiftCode,
+              text: isHidden
+                ? `🎁 Тайный подарок из MogVibe! ${note}`
+                : `🎁 Подарок от ${me.name} из MogVibe! ${note}`,
+            }),
+          });
+          tgRelayDispatched = tgRes.ok;
+        }
+        if (!tgRelayDispatched) {
+          await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: targetUserId,
+              parse_mode: 'HTML',
+              text: isHidden
+                ? `🎁 <b>Тебе прилетел тайный подарок в MogVibe!</b>\nПодарок: <b>${giftName}</b>\n${note ? `Записка: <i>${note}</i>` : 'Открой приложение, чтобы распаковать!'}`
+                : `🎁 <b>${me.name} подарил(а) тебе «${giftName}»!</b>\n${note ? `Записка: <i>${note}</i>` : ''}`,
+            }),
+          });
+          tgRelayDispatched = true;
+        }
+      } catch {
+        tgRelayDispatched = false;
+      }
+    }
+
+    res.json({
+      giftRecordId,
+      tgRelayDispatched: tgRelayDispatched || Boolean(tgGift || isTgRelay),
+      messages: updatedMessages,
+      bootstrap: buildBootstrap(userId),
+    });
+  });
+
+  app.post('/api/gifts/:giftId/unbox', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const giftId = String(req.params.giftId || '');
+    const row = db
+      .prepare(
+        `SELECT g.*, u.name AS sender_name FROM gifts g
+         LEFT JOIN users u ON u.user_id = g.from_user_id
+         WHERE g.id = ?`
+      )
+      .get(giftId) as Record<string, unknown> | undefined;
+
+    if (!row) {
+      res.status(404).json({ error: 'Подарок не найден' });
+      return;
+    }
+
+    db.prepare('UPDATE gifts SET is_unboxed = 1 WHERE id = ?').run(giftId);
+    db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + 2 WHERE user_id = ?').run(userId);
+
+    res.json({
+      giftName: String(row.gift_name),
+      senderRevealed: String(row.sender_name || 'Тайный поклонник'),
+      bootstrap: buildBootstrap(userId),
+    });
+  });
+
   app.post('/api/referral/claim', (req: Request, res: Response) => {
     const userId = resolveUserId(req);
     db.prepare(
@@ -1886,6 +2635,51 @@ async function startServer() {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
+    // Serve a clean no-WebSocket ESM shim for /@vite/client since HMR is disabled,
+    // preventing Vite 6's default client from throwing "WebSocket closed without opened."
+    app.get('/@vite/client', (_req: Request, res: Response) => {
+      res.type('application/javascript').send(
+        `const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function injectQuery(url) { return url; }
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export class ErrorOverlay extends HTMLElement {}
+`
+      );
+    });
+
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },
       appType: 'spa',

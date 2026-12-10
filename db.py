@@ -135,6 +135,48 @@ def init_db() -> None:
                 is_vip INTEGER DEFAULT 0,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS posts (
+                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                topic TEXT NOT NULL DEFAULT 'romance',
+                text TEXT NOT NULL,
+                mood_theme TEXT NOT NULL DEFAULT 'sunset',
+                likes_count INTEGER DEFAULT 0,
+                anon_likes_count INTEGER DEFAULT 0,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS post_likes (
+                post_id TEXT NOT NULL,
+                user_id INTEGER NOT NULL,
+                is_anonymous INTEGER DEFAULT 0,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (post_id, user_id, is_anonymous)
+            );
+
+            CREATE TABLE IF NOT EXISTS game_scores (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                game_id TEXT NOT NULL,
+                score INTEGER NOT NULL,
+                partner_name TEXT DEFAULT '',
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS gifts (
+                id TEXT PRIMARY KEY,
+                sender_id INTEGER NOT NULL,
+                recipient_id INTEGER NOT NULL,
+                gift_id TEXT NOT NULL,
+                gift_name TEXT NOT NULL,
+                is_hidden INTEGER DEFAULT 0,
+                is_tg_relay INTEGER DEFAULT 0,
+                is_unboxed INTEGER DEFAULT 0,
+                stars_cost INTEGER DEFAULT 0,
+                note TEXT DEFAULT '',
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
             """
         )
         for col_sql in (
@@ -184,13 +226,23 @@ def init_db() -> None:
             "ALTER TABLE users ADD COLUMN wheel_spin_date TEXT DEFAULT ''",
             "ALTER TABLE users ADD COLUMN room_msgs_today INTEGER DEFAULT 0",
             "ALTER TABLE users ADD COLUMN room_msg_date TEXT DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN stars_balance INTEGER DEFAULT 50",
+            "ALTER TABLE users ADD COLUMN games_won_today INTEGER DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN games_won_date TEXT DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN birth_date TEXT DEFAULT '2000-05-14'",
+            "ALTER TABLE users ADD COLUMN filter_max_distance INTEGER DEFAULT 250",
+            "ALTER TABLE users ADD COLUMN filter_search_city TEXT DEFAULT ''",
             "ALTER TABLE likes ADD COLUMN is_superlike INTEGER DEFAULT 0",
+            "ALTER TABLE likes ADD COLUMN is_anonymous INTEGER DEFAULT 0",
             "ALTER TABLE matches ADD COLUMN source TEXT DEFAULT 'swipe'",
             "ALTER TABLE blind_queue ADD COLUMN topic TEXT DEFAULT 'all'",
             "ALTER TABLE blind_queue ADD COLUMN mode TEXT DEFAULT 'spark'",
             "ALTER TABLE blind_sessions ADD COLUMN topic TEXT DEFAULT 'all'",
             "ALTER TABLE blind_sessions ADD COLUMN mode TEXT DEFAULT 'spark'",
             "ALTER TABLE chat_messages ADD COLUMN gift_id TEXT DEFAULT ''",
+            "ALTER TABLE chat_messages ADD COLUMN gift_record_id TEXT DEFAULT ''",
+            "ALTER TABLE chat_messages ADD COLUMN is_hidden_gift INTEGER DEFAULT 0",
+            "ALTER TABLE chat_messages ADD COLUMN is_tg_relay INTEGER DEFAULT 0",
         ):
             try:
                 conn.execute(col_sql)
@@ -284,7 +336,11 @@ def get_next_candidate(user_id: int) -> sqlite3.Row | None:
         if me["goal"] != "any":
             query += " AND (goal = ? OR goal = 'any')"
             params.append(me["goal"])
-        if me["city_only"] and me["city"]:
+        search_city = (me["filter_search_city"] or "").strip() if "filter_search_city" in me.keys() else ""
+        if search_city:
+            query += " AND lower(city) = lower(?)"
+            params.append(search_city)
+        elif me["city_only"] and me["city"]:
             query += " AND lower(city) = lower(?)"
             params.append(me["city"])
         if f_topic and f_topic != "all":
@@ -816,6 +872,8 @@ def update_filters(
     min_age: int | None = None,
     max_age: int | None = None,
     city_only: bool | None = None,
+    max_distance_km: int | None = None,
+    search_city: str | None = None,
     topic: str | None = None,
     min_height: int | None = None,
     max_height: int | None = None,
@@ -836,6 +894,17 @@ def update_filters(
             conn.execute(
                 "UPDATE users SET city_only = ? WHERE user_id = ?",
                 (1 if city_only else 0, user_id),
+            )
+        if max_distance_km is not None:
+            safe_dist = max(5, min(250, int(max_distance_km)))
+            conn.execute(
+                "UPDATE users SET filter_max_distance = ? WHERE user_id = ?",
+                (safe_dist, user_id),
+            )
+        if search_city is not None:
+            conn.execute(
+                "UPDATE users SET filter_search_city = ? WHERE user_id = ?",
+                (search_city.strip()[:40], user_id),
             )
         if topic is not None:
             conn.execute("UPDATE users SET filter_topic = ? WHERE user_id = ?", (topic, user_id))
@@ -872,6 +941,7 @@ _ALLOWED_USER_FIELDS = {
     "topic",
     "mood_status",
     "card_frame",
+    "birth_date",
 }
 
 
@@ -1156,4 +1226,364 @@ def send_match_gift(
             "UPDATE users SET likes_count = COALESCE(likes_count, 0) + ? WHERE user_id = ?",
             (max(1, int(likes_boost)), partner_id),
         )
+
+
+# ── Telegram Stars Balance, 10⭐ Anonymous Likes, Posts & Mini-Games ──────────
+
+ANON_LIKE_STARS_COST = 10
+
+
+def get_stars_balance(user_id: int) -> int:
+    with _connect() as conn:
+        row = conn.execute("SELECT COALESCE(stars_balance, 50) AS s FROM users WHERE user_id = ?", (user_id,)).fetchone()
+        return int(row["s"]) if row else 0
+
+
+def add_stars_balance(user_id: int, amount: int) -> int:
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE users SET stars_balance = COALESCE(stars_balance, 50) + ? WHERE user_id = ?",
+            (amount, user_id),
+        )
+        row = conn.execute("SELECT COALESCE(stars_balance, 50) AS s FROM users WHERE user_id = ?", (user_id,)).fetchone()
+        return int(row["s"]) if row else 0
+
+
+def send_anon_like_with_stars(from_id: int, to_id: int, message: str | None = None) -> dict:
+    """Deducts 10 ⭐ and records an anonymous like (is_anonymous=1)."""
+    with _connect() as conn:
+        row = conn.execute("SELECT COALESCE(stars_balance, 50) AS s FROM users WHERE user_id = ?", (from_id,)).fetchone()
+        bal = int(row["s"]) if row else 0
+        if bal < ANON_LIKE_STARS_COST:
+            return {"ok": False, "balance": bal, "matched": False}
+        conn.execute(
+            "UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?",
+            (ANON_LIKE_STARS_COST, from_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO likes (from_id, to_id, is_like, message, is_superlike, is_anonymous)
+            VALUES (?, ?, 1, ?, 0, 1)
+            ON CONFLICT(from_id, to_id) DO UPDATE SET
+                is_like = 1,
+                message = excluded.message,
+                is_anonymous = 1,
+                created_at = CURRENT_TIMESTAMP
+            """,
+            (from_id, to_id, message or "Анонимный лайк (10 ⭐)"),
+        )
+        conn.execute("UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?", (to_id,))
+        mutual = conn.execute(
+            "SELECT 1 FROM likes WHERE from_id = ? AND to_id = ? AND is_like = 1",
+            (to_id, from_id),
+        ).fetchone()
+        matched = False
+        if mutual:
+            u1, u2 = sorted((from_id, to_id))
+            conn.execute(
+                "INSERT OR IGNORE INTO matches (user1_id, user2_id, source) VALUES (?, ?, 'swipe')",
+                (u1, u2),
+            )
+            matched = True
+        return {"ok": True, "balance": bal - ANON_LIKE_STARS_COST, "matched": matched}
+
+
+def create_post(user_id: int, topic: str, text: str, mood_theme: str = "sunset") -> str:
+    post_id = f"post_{uuid.uuid4().hex[:10]}"
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO posts (id, user_id, topic, text, mood_theme, likes_count, anon_likes_count)
+            VALUES (?, ?, ?, ?, ?, 0, 0)
+            """,
+            (post_id, user_id, topic, text.strip()[:280], mood_theme),
+        )
+    return post_id
+
+
+def get_recent_posts(limit: int = 8) -> list[sqlite3.Row]:
+    with _connect() as conn:
+        return conn.execute(
+            """
+            SELECT p.id, p.user_id, p.topic, p.text, p.mood_theme, p.likes_count, p.anon_likes_count,
+                   u.name, u.age, u.city
+            FROM posts p
+            JOIN users u ON u.user_id = p.user_id
+            WHERE COALESCE(u.is_blocked, 0) = 0
+            ORDER BY p.rowid DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+
+
+def like_post(user_id: int, post_id: str, anonymous: bool = False) -> dict:
+    with _connect() as conn:
+        post = conn.execute("SELECT * FROM posts WHERE id = ?", (post_id,)).fetchone()
+        if not post:
+            return {"ok": False, "error": "not_found", "matched": False}
+        author_id = int(post["user_id"])
+        if anonymous:
+            already = conn.execute(
+                "SELECT 1 FROM post_likes WHERE post_id = ? AND user_id = ? AND is_anonymous = 1",
+                (post_id, user_id),
+            ).fetchone()
+            if already:
+                return {"ok": False, "error": "already_liked", "matched": False}
+            bal_row = conn.execute(
+                "SELECT COALESCE(stars_balance, 50) AS s FROM users WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            bal = int(bal_row["s"]) if bal_row else 0
+            if bal < ANON_LIKE_STARS_COST:
+                return {"ok": False, "error": "no_stars", "balance": bal, "matched": False}
+            conn.execute(
+                "UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?",
+                (ANON_LIKE_STARS_COST, user_id),
+            )
+            conn.execute(
+                "INSERT INTO post_likes (post_id, user_id, is_anonymous) VALUES (?, ?, 1)",
+                (post_id, user_id),
+            )
+            conn.execute(
+                "UPDATE posts SET anon_likes_count = COALESCE(anon_likes_count, 0) + 1 WHERE id = ?",
+                (post_id,),
+            )
+            if author_id != user_id:
+                conn.execute("UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?", (author_id,))
+                conn.execute(
+                    """
+                    INSERT INTO likes (from_id, to_id, is_like, message, is_anonymous)
+                    VALUES (?, ?, 1, 'Анонимный лайк посту (10 ⭐)', 1)
+                    ON CONFLICT(from_id, to_id) DO UPDATE SET is_like = 1, is_anonymous = 1
+                    """,
+                    (user_id, author_id),
+                )
+            return {"ok": True, "author_id": author_id, "balance": bal - ANON_LIKE_STARS_COST, "matched": False}
+
+        already = conn.execute(
+            "SELECT 1 FROM post_likes WHERE post_id = ? AND user_id = ? AND is_anonymous = 0",
+            (post_id, user_id),
+        ).fetchone()
+        if already:
+            return {"ok": False, "error": "already_liked", "matched": False}
+        conn.execute(
+            "INSERT INTO post_likes (post_id, user_id, is_anonymous) VALUES (?, ?, 0)",
+            (post_id, user_id),
+        )
+        conn.execute("UPDATE posts SET likes_count = COALESCE(likes_count, 0) + 1 WHERE id = ?", (post_id,))
+        matched = False
+        if author_id != user_id:
+            conn.execute("UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?", (author_id,))
+            conn.execute(
+                """
+                INSERT INTO likes (from_id, to_id, is_like, message, is_anonymous)
+                VALUES (?, ?, 1, 'Лайк посту в ленте', 0)
+                ON CONFLICT(from_id, to_id) DO UPDATE SET is_like = 1
+                """,
+                (user_id, author_id),
+            )
+            mutual = conn.execute(
+                "SELECT 1 FROM likes WHERE from_id = ? AND to_id = ? AND is_like = 1",
+                (author_id, user_id),
+            ).fetchone()
+            if mutual:
+                u1, u2 = sorted((user_id, author_id))
+                conn.execute(
+                    "INSERT OR IGNORE INTO matches (user1_id, user2_id, source) VALUES (?, ?, 'post')",
+                    (u1, u2),
+                )
+                matched = True
+        return {"ok": True, "author_id": author_id, "matched": matched}
+
+
+def claim_mini_game_reward(
+    user_id: int, score: int, game_id: str = "heart_catcher", partner_name: str = ""
+) -> dict:
+    """Records score to leaderboard and awards daily mini-game bonuses (up to 3 rewards/day)."""
+    is_new_record = record_game_score(user_id, game_id, score, partner_name)
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT games_won_today, games_won_date, date('now') AS today FROM users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        if not row:
+            return {"awarded": False, "left": 0, "is_new_record": is_new_record, "label": "Профиль не найден"}
+        today = row["today"]
+        used = (row["games_won_today"] or 0) if (row["games_won_date"] or "") == today else 0
+        if used >= 3:
+            return {
+                "awarded": False,
+                "left": 0,
+                "is_new_record": is_new_record,
+                "label": "Дневной лимит призов (3/3) уже получен",
+            }
+        swipes = 8 if game_id == "coop_duel" else (6 if score >= 12 else 4)
+        likes = 5 if game_id == "coop_duel" else (3 if score >= 12 else 2)
+        stars = 4 if (game_id == "coop_duel" and score >= 15) else (2 if score >= 15 else 0)
+        conn.execute(
+            """
+            UPDATE users SET
+                bonus_swipes = COALESCE(bonus_swipes, 0) + ?,
+                likes_count = COALESCE(likes_count, 0) + ?,
+                stars_balance = COALESCE(stars_balance, 50) + ?,
+                games_won_today = ?,
+                games_won_date = ?
+            WHERE user_id = ?
+            """,
+            (swipes, likes, stars, used + 1, today, user_id),
+        )
+        label = f"+{swipes} свайпов · +{likes} ♥ к рангу" + (f" · +{stars} ⭐" if stars else "")
+        return {"awarded": True, "left": max(0, 2 - used), "is_new_record": is_new_record, "label": label}
+
+
+# ── Mini-Games Champions Leaderboard ─────────────────────────────────────────
+
+
+def record_game_score(user_id: int, game_id: str, score: int, partner_name: str = "") -> bool:
+    """Stores a game score and returns True if it beats the user's previous best for that game."""
+    safe_score = max(0, int(score))
+    with _connect() as conn:
+        prev = conn.execute(
+            "SELECT MAX(score) AS best FROM game_scores WHERE user_id = ? AND game_id = ?",
+            (user_id, game_id),
+        ).fetchone()
+        prev_best = int(prev["best"]) if prev and prev["best"] is not None else -1
+        conn.execute(
+            "INSERT INTO game_scores (user_id, game_id, score, partner_name) VALUES (?, ?, ?, ?)",
+            (user_id, game_id, safe_score, partner_name.strip()[:40]),
+        )
+        return safe_score > prev_best
+
+
+def get_game_leaderboard(game_id: str | None = None, limit: int = 10) -> list[sqlite3.Row]:
+    with _connect() as conn:
+        if game_id and game_id != "all":
+            return conn.execute(
+                """
+                SELECT gs.user_id, u.name, u.city, gs.game_id, MAX(gs.score) AS score,
+                       MAX(gs.partner_name) AS partner_name
+                FROM game_scores gs
+                JOIN users u ON u.user_id = gs.user_id
+                WHERE gs.game_id = ? AND COALESCE(u.is_blocked, 0) = 0
+                GROUP BY gs.user_id, gs.game_id
+                ORDER BY score DESC
+                LIMIT ?
+                """,
+                (game_id, limit),
+            ).fetchall()
+        return conn.execute(
+            """
+            SELECT gs.user_id, u.name, u.city, gs.game_id, MAX(gs.score) AS score,
+                   MAX(gs.partner_name) AS partner_name
+            FROM game_scores gs
+            JOIN users u ON u.user_id = gs.user_id
+            WHERE COALESCE(u.is_blocked, 0) = 0
+            GROUP BY gs.user_id, gs.game_id
+            ORDER BY score DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+
+
+# ── Hidden Mystery & Telegram Star Relay Gifts ───────────────────────────────
+
+
+def send_special_gift_record(
+    sender_id: int,
+    recipient_id: int,
+    gift_id: str,
+    gift_name: str,
+    likes_boost: int,
+    stars_cost: int = 0,
+    is_hidden: bool = False,
+    is_tg_relay: bool = False,
+    note: str = "",
+) -> dict:
+    with _connect() as conn:
+        bal_row = conn.execute(
+            "SELECT COALESCE(stars_balance, 50) AS s FROM users WHERE user_id = ?",
+            (sender_id,),
+        ).fetchone()
+        bal = int(bal_row["s"]) if bal_row else 0
+        if stars_cost > 0 and bal < stars_cost:
+            return {"ok": False, "error": "no_stars", "balance": bal}
+        if stars_cost > 0:
+            conn.execute(
+                "UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?",
+                (stars_cost, sender_id),
+            )
+        gift_rec_id = f"gift_{uuid.uuid4().hex[:10]}"
+        conn.execute(
+            """
+            INSERT INTO gifts (id, sender_id, recipient_id, gift_id, gift_name, is_hidden, is_tg_relay, is_unboxed, stars_cost, note)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                gift_rec_id,
+                sender_id,
+                recipient_id,
+                gift_id,
+                gift_name,
+                1 if is_hidden else 0,
+                1 if is_tg_relay else 0,
+                0 if is_hidden else 1,
+                stars_cost,
+                note.strip()[:120],
+            ),
+        )
+        u1, u2 = sorted((sender_id, recipient_id))
+        room_key = f"match:{u1}:{u2}"
+        msg_id = f"gmsg_{uuid.uuid4().hex[:10]}"
+        conn.execute(
+            """
+            INSERT INTO chat_messages (id, room_key, sender_id, text, is_system, gift_id, gift_record_id, is_hidden_gift, is_tg_relay)
+            VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
+            """,
+            (
+                msg_id,
+                room_key,
+                sender_id,
+                "🎁 Тайный сюрприз-бокс!" if is_hidden else f"🎁 Подарок: {gift_name}",
+                gift_id,
+                gift_rec_id,
+                1 if is_hidden else 0,
+                1 if is_tg_relay else 0,
+            ),
+        )
+        conn.execute(
+            "UPDATE users SET likes_count = COALESCE(likes_count, 0) + ? WHERE user_id = ?",
+            (max(1, int(likes_boost)), recipient_id),
+        )
+        return {
+            "ok": True,
+            "gift_record_id": gift_rec_id,
+            "balance": bal - stars_cost,
+        }
+
+
+def unbox_gift_record(recipient_id: int, gift_record_id: str) -> dict | None:
+    with _connect() as conn:
+        row = conn.execute(
+            """
+            SELECT g.*, u.name AS sender_name
+            FROM gifts g
+            LEFT JOIN users u ON u.user_id = g.sender_id
+            WHERE g.id = ? AND g.recipient_id = ?
+            """,
+            (gift_record_id, recipient_id),
+        ).fetchone()
+        if not row:
+            return None
+        conn.execute("UPDATE gifts SET is_unboxed = 1 WHERE id = ?", (gift_record_id,))
+        return {
+            "id": row["id"],
+            "gift_name": row["gift_name"],
+            "sender_name": row["sender_name"] or "Тайный поклонник",
+            "note": row["note"] or "",
+            "is_tg_relay": bool(row["is_tg_relay"]),
+        }
+
+
 

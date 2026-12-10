@@ -45,76 +45,102 @@
   image-rendering: crisp-edges;
 }
 
-/* Layered 2D Pixel Arcade Canvas Background with soft ambient color depth */
+/* Layered 2D Pixel Sky Atmosphere (clean & modern in both Light and Dark modes) */
 .pixel-bg-pattern {
+  background-color: #FAF6F0;
   background-image:
-    radial-gradient(circle at 18% 12%, rgba(255, 62, 108, 0.09), transparent 36%),
-    radial-gradient(circle at 82% 18%, rgba(44, 232, 198, 0.09), transparent 34%),
-    radial-gradient(circle at 50% 88%, rgba(167, 139, 250, 0.08), transparent 42%),
-    radial-gradient(rgba(167, 139, 250, 0.16) 1.5px, transparent 1.5px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 22px 22px;
+    radial-gradient(ellipse 80% 50% at 15% 0%, rgba(255, 107, 138, 0.14), transparent 60%),
+    radial-gradient(ellipse 70% 50% at 88% 8%, rgba(44, 232, 198, 0.16), transparent 58%),
+    radial-gradient(ellipse 90% 45% at 50% 100%, rgba(167, 139, 250, 0.14), transparent 60%),
+    linear-gradient(180deg, #FFF8EE 0%, #F7F3FF 52%, #EEF8F6 100%);
+  background-attachment: fixed;
 }
 
 .dark .pixel-bg-pattern {
+  background-color: #0D0B1A;
   background-image:
-    radial-gradient(circle at 18% 10%, rgba(255, 62, 108, 0.13), transparent 38%),
-    radial-gradient(circle at 84% 16%, rgba(44, 232, 198, 0.11), transparent 36%),
-    radial-gradient(circle at 50% 88%, rgba(167, 139, 250, 0.12), transparent 45%),
-    radial-gradient(rgba(167, 139, 250, 0.13) 1.5px, transparent 1.5px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 22px 22px;
+    radial-gradient(ellipse 75% 48% at 14% 4%, rgba(255, 62, 108, 0.18), transparent 62%),
+    radial-gradient(ellipse 68% 45% at 88% 12%, rgba(44, 232, 198, 0.14), transparent 60%),
+    radial-gradient(ellipse 85% 42% at 50% 100%, rgba(124, 58, 237, 0.22), transparent 65%),
+    linear-gradient(180deg, #0C0A18 0%, #141029 52%, #1C1334 100%);
+  background-attachment: fixed;
+}
+
+/* Smooth horizontal scroll rail with silky CSS mask-image fade (eliminates abrupt edge clipping!) */
+.scroll-fade-x {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0px,
+    #000 8px,
+    #000 calc(100% - 34px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0px,
+    #000 8px,
+    #000 calc(100% - 34px),
+    transparent 100%
+  );
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scroll-fade-x::-webkit-scrollbar {
+  display: none;
 }
 
 /* 2D Cartoon Pixel Card with bold outline, subtle top highlight bevel & chunky offset shadow */
 .pixel-card {
   border: 2px solid #262144;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
     4px 4px 0px #1B1733;
 }
 
 .dark .pixel-card {
-  border: 2px solid #3B3469;
+  border: 2px solid #3D366D;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    4px 4px 0px #070611;
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    4px 4px 0px #060510;
 }
 
 /* Tactile 2D Cartoon Arcade Button with crisp spring press */
 .pixel-btn {
   border: 2px solid #1D1A33;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
     3px 3px 0px #1D1A33;
-  transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 120ms ease, background-color 140ms ease;
+  transition: transform 130ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 130ms ease, background-color 140ms ease;
 }
 
 .dark .pixel-btn {
-  border: 2px solid #483F7D;
+  border: 2px solid #4A4082;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    3px 3px 0px #06050F;
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    3px 3px 0px #05040D;
 }
 
 .pixel-btn:hover:not(:disabled) {
   transform: translate(-1px, -2px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
     4px 5px 0px #1D1A33;
 }
 
 .dark .pixel-btn:hover:not(:disabled) {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    4px 5px 0px #06050F;
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    4px 5px 0px #05040D;
 }
 
 .pixel-btn:active:not(:disabled) {
-  transform: translate(2px, 2px) scale(0.97);
+  transform: translate(2px, 2px) scale(0.96);
   box-shadow: 1px 1px 0px #1D1A33;
 }
 
 .dark .pixel-btn:active:not(:disabled) {
-  box-shadow: 1px 1px 0px #06050F;
+  box-shadow: 1px 1px 0px #05040D;
 }
 
 /* Unlockable Pixel Profile Card Frames by Subscription Tier (compositor-safe multi-layered glow) */
@@ -128,7 +154,7 @@
   box-shadow:
     5px 5px 0px #0B3A35,
     0 0 0 2px #0D0B1A,
-    0 10px 28px -8px rgba(44, 232, 198, 0.35);
+    0 12px 30px -8px rgba(44, 232, 198, 0.42);
 }
 
 .pixel-frame-holo {
@@ -136,7 +162,7 @@
   box-shadow:
     5px 5px 0px #3D1030,
     0 0 0 2px #2CE8C6,
-    0 12px 30px -8px rgba(255, 62, 108, 0.38);
+    0 14px 32px -8px rgba(255, 62, 108, 0.44);
 }
 
 .pixel-frame-gold {
@@ -144,72 +170,83 @@
   box-shadow:
     5px 5px 0px #4B3606,
     0 0 0 2px #FF9F1C,
-    0 14px 34px -8px rgba(255, 209, 71, 0.42);
+    0 16px 36px -8px rgba(255, 209, 71, 0.48);
 }
 
 /* iOS 26 Liquid Glass Floating Bottom Dock */
 .liquid-glass-dock {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.78) 0%,
-    rgba(248, 245, 255, 0.6) 100%
+    rgba(255, 255, 255, 0.84) 0%,
+    rgba(246, 242, 255, 0.66) 100%
   );
-  backdrop-filter: blur(28px) saturate(215%);
-  -webkit-backdrop-filter: blur(28px) saturate(215%);
-  border: 1px solid rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(32px) saturate(230%);
+  -webkit-backdrop-filter: blur(32px) saturate(230%);
+  border: 1.5px solid rgba(255, 255, 255, 0.88);
   box-shadow:
-    0 16px 38px -6px rgba(20, 16, 48, 0.26),
-    0 4px 12px rgba(20, 16, 48, 0.1),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.4);
+    0 18px 42px -6px rgba(20, 16, 48, 0.24),
+    0 4px 14px rgba(20, 16, 48, 0.1),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(167, 139, 250, 0.25);
 }
 
 .dark .liquid-glass-dock {
   background: linear-gradient(
     180deg,
-    rgba(40, 36, 70, 0.72) 0%,
-    rgba(19, 17, 36, 0.6) 100%
+    rgba(42, 37, 78, 0.78) 0%,
+    rgba(18, 16, 36, 0.68) 100%
   );
-  backdrop-filter: blur(30px) saturate(210%);
-  -webkit-backdrop-filter: blur(30px) saturate(210%);
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(34px) saturate(225%);
+  -webkit-backdrop-filter: blur(34px) saturate(225%);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
   box-shadow:
-    0 20px 44px -6px rgba(3, 2, 12, 0.7),
-    0 4px 16px rgba(0, 0, 0, 0.35),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.36),
-    inset 0 -1px 0 rgba(167, 139, 250, 0.18);
+    0 22px 48px -6px rgba(3, 2, 12, 0.78),
+    0 4px 18px rgba(0, 0, 0, 0.42),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -1px 0 rgba(167, 139, 250, 0.22);
 }
 
 /* Sliding Liquid Glass Lens inside the Dock */
 .liquid-glass-lens {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.9) 0%,
-    rgba(255, 255, 255, 0.48) 100%
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 240, 246, 0.68) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.98);
   box-shadow:
-    0 4px 16px rgba(255, 62, 108, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    inset 0 -1px 2px rgba(255, 62, 108, 0.14);
+    0 6px 18px rgba(255, 62, 108, 0.22),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    inset 0 -1.5px 3px rgba(255, 62, 108, 0.14);
 }
 
 .dark .liquid-glass-lens {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.25) 0%,
-    rgba(255, 62, 108, 0.2) 100%
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 62, 108, 0.24) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.42);
   box-shadow:
-    0 4px 18px rgba(255, 62, 108, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.52),
-    inset 0 -1px 2px rgba(44, 232, 198, 0.18);
+    0 6px 22px rgba(255, 62, 108, 0.34),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.56),
+    inset 0 -1.5px 3px rgba(44, 232, 198, 0.2);
 }
 
 /* =========================================================
    ENHANCED 2D PIXEL CARTOON ANIMATIONS (100% compositor-only)
    ========================================================= */
+
+@keyframes pixel-view-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
 
 @keyframes pixel-cartoon-bounce {
   0%, 100% {
@@ -237,13 +274,13 @@
 
 @keyframes pixel-squash {
   0% {
-    transform: scale(0.84, 1.18) translateY(0);
+    transform: scale(0.82, 1.2) translateY(0);
   }
   30% {
-    transform: scale(1.14, 0.88) translateY(-5px);
+    transform: scale(1.16, 0.86) translateY(-6px);
   }
   65% {
-    transform: scale(0.96, 1.05) translateY(-1px);
+    transform: scale(0.95, 1.06) translateY(-1px);
   }
   100% {
     transform: scale(1, 1) translateY(0);
@@ -292,14 +329,57 @@
   }
 }
 
+@keyframes pixel-gift-wobble {
+  0%, 72%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  78% {
+    transform: translate3d(0, -4px, 0) rotate(-6deg) scale(1.06);
+  }
+  84% {
+    transform: translate3d(0, -5px, 0) rotate(6deg) scale(1.08);
+  }
+  90% {
+    transform: translate3d(0, -2px, 0) rotate(-3deg) scale(1.03);
+  }
+}
+
+@keyframes pixel-orb-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -7px, 0) scale(1.06);
+  }
+}
+
+@keyframes pixel-shooting-star {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scaleX(0.4);
+  }
+  8% {
+    opacity: 0.9;
+    transform: translate3d(40px, 24px, 0) scaleX(1);
+  }
+  24% {
+    opacity: 0;
+    transform: translate3d(200px, 120px, 0) scaleX(1.2);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(200px, 120px, 0) scaleX(1.2);
+  }
+}
+
 @keyframes pixel-twinkle {
   0%, 100% {
-    opacity: 0.25;
+    opacity: 0.28;
     transform: scale(0.8) rotate(0deg);
   }
   50% {
     opacity: 0.95;
-    transform: scale(1.2) rotate(12deg);
+    transform: scale(1.22) rotate(12deg);
   }
 }
 
@@ -308,7 +388,7 @@
     transform: translate3d(0, 0, 0);
   }
   50% {
-    transform: translate3d(14px, -8px, 0);
+    transform: translate3d(18px, -7px, 0);
   }
 }
 
@@ -329,13 +409,17 @@
 
 @keyframes pixel-spark-orbit {
   0%, 100% {
-    opacity: 0.4;
-    transform: translate3d(0, 0, 0) scale(0.8);
+    opacity: 0.45;
+    transform: translate3d(0, 0, 0) scale(0.82);
   }
   50% {
     opacity: 1;
-    transform: translate3d(0, -5px, 0) scale(1.15);
+    transform: translate3d(0, -5px, 0) scale(1.18);
   }
+}
+
+.anim-view-enter {
+  animation: pixel-view-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .anim-pixel-bob {
@@ -356,6 +440,18 @@
   animation: pixel-wiggle 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
+.anim-gift-wobble {
+  animation: pixel-gift-wobble 2.6s ease-in-out infinite;
+}
+
+.anim-orb-float {
+  animation: pixel-orb-float 2.4s ease-in-out infinite;
+}
+
+.anim-shooting-star {
+  animation: pixel-shooting-star 7.5s linear infinite;
+}
+
 .anim-pixel-squash {
   animation: pixel-squash 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -373,7 +469,7 @@
 }
 
 .anim-pixel-cloud {
-  animation: pixel-float-slow 9s ease-in-out infinite;
+  animation: pixel-float-slow 11s ease-in-out infinite;
 }
 
 .anim-pixel-orbit {

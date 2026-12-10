@@ -3,8 +3,10 @@ import {
   Briefcase,
   ChevronDown,
   ChevronUp,
+  Lock,
   MapPin,
   MessageCircleHeart,
+  Plane,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
@@ -12,9 +14,11 @@ import {
 } from 'lucide-react';
 import type { Profile, TopicKey, UserFilters } from '../types';
 import {
+  ANON_LIKE_STARS_COST,
   GOALS_MAP,
   TOPICS,
   canAccessFeature,
+  computeNumerologyCompatibility,
   computeZodiacCompatibility,
   getNextRankProgress,
   getRankByLikes,
@@ -24,11 +28,13 @@ import { playPixelSfx } from '../lib/pixelAudio';
 import { emitPixelBurst } from './PixelFxCanvas';
 import {
   PixelCrown,
+  PixelCrystalBallIcon,
+  PixelGamepadIcon,
   PixelHeart,
   PixelMask,
   PixelMascot,
+  PixelNumerologistMascot,
   PixelStar,
-  PixelWheelIcon,
 } from './PixelArt';
 import { ProfileMedia } from './ProfileMedia';
 
@@ -41,8 +47,13 @@ interface DiscoverViewProps {
   activeTopic: TopicKey;
   onSelectTopic: (topic: TopicKey) => void;
   onOpenFilters: () => void;
-  onOpenWheel: () => void;
-  onSwipe: (targetId: number, action: 'like' | 'skip' | 'superlike', message?: string) => Promise<void>;
+  onOpenGames: () => void;
+  onOpenNumerologist: (partner: Profile | null) => void;
+  onSwipe: (
+    targetId: number,
+    action: 'like' | 'skip' | 'superlike' | 'anon_like',
+    message?: string
+  ) => Promise<void>;
   onRewind: () => Promise<void>;
   onOpenBlind: () => void;
   onOpenSubscriptions: () => void;
@@ -66,7 +77,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   activeTopic,
   onSelectTopic,
   onOpenFilters,
-  onOpenWheel,
+  onOpenGames,
+  onOpenNumerologist,
   onSwipe,
   onRewind,
   onOpenBlind,
@@ -100,18 +112,22 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     setExitDir(null);
   }, [current?.userId]);
 
-  const handleAction = async (action: 'like' | 'skip' | 'superlike', msg?: string) => {
+  const handleAction = async (
+    action: 'like' | 'skip' | 'superlike' | 'anon_like',
+    msg?: string
+  ) => {
     if (!current || busy) return;
     setBusy(true);
-    triggerHaptic(action === 'superlike' ? 'success' : 'light');
-    playPixelSfx(action);
+    const fxAction = action === 'anon_like' ? 'superlike' : action;
+    triggerHaptic(action === 'superlike' || action === 'anon_like' ? 'success' : 'light');
+    playPixelSfx(fxAction);
 
     const rect = cardRef.current?.getBoundingClientRect();
     const fxX = rect ? rect.left + rect.width * 0.5 : window.innerWidth * 0.5;
     const fxY = rect ? rect.top + rect.height * 0.45 : window.innerHeight * 0.45;
-    emitPixelBurst(action, fxX, fxY);
+    emitPixelBurst(fxAction, fxX, fxY, action === 'anon_like' ? '🎭 -10 ⭐' : undefined);
 
-    setExitDir(action === 'skip' ? 'left' : action === 'superlike' ? 'up' : 'right');
+    setExitDir(action === 'skip' ? 'left' : action === 'superlike' || action === 'anon_like' ? 'up' : 'right');
     await new Promise((r) => setTimeout(r, 175));
 
     try {
@@ -174,6 +190,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const activeFiltersCount = [
     me.filters.lookFor !== 'all',
     me.filters.cityOnly,
+    me.filters.maxDistanceKm < 250,
+    Boolean(me.filters.searchCity),
     me.filters.verifiedOnly,
     me.filters.minAge > 18 || me.filters.maxAge < 40,
     me.filters.minHeight > 145 || me.filters.maxHeight < 215,
@@ -185,7 +203,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
   const candidateRank = current ? getRankByLikes(current.likesCount) : null;
   const compat = current ? computeZodiacCompatibility(me.zodiac, current.zodiac) : null;
+  const numerologyPreview = current
+    ? computeNumerologyCompatibility(me.birthDate, current.birthDate, me.name, current.name)
+    : null;
   const hasDeepCompat = canAccessFeature(me.subscriptionTier, 'deep_compatibility');
+  const hasNumerologist = canAccessFeature(me.subscriptionTier, 'numerologist_agent');
 
   const cardTransform =
     exitDir === 'right'
@@ -198,9 +220,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-28 pt-3 lg:px-8 lg:pb-24 lg:pt-5">
-      {/* Mobile compact topic scroller + Wheel + Filter button */}
+      {/* Mobile compact topic scroller (with smooth CSS edge mask!) + Numerologist + Arcade + Filter */}
       <div className="mb-3 flex items-center gap-2 lg:hidden">
-        <div className="flex flex-1 items-center gap-1.5 overflow-x-auto pb-1">
+        <div
+          data-testid="mobile-topic-scroller"
+          className="scroll-fade-x flex flex-1 items-center gap-1.5 overflow-x-auto pb-1 pl-1 pr-8"
+        >
           {TOPICS.map((t) => (
             <button
               key={t.id}
@@ -212,7 +237,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               className={`min-h-[38px] shrink-0 rounded-xl border-2 px-3.5 text-xs font-semibold transition-all whitespace-nowrap ${
                 activeTopic === t.id
                   ? 'border-[#1D1A33] bg-[#FF3E6C] text-white shadow-[2px_2px_0px_#11101E] dark:border-white/30'
-                  : 'border-black/10 bg-white text-[#4E496E] dark:border-[#352F5E] dark:bg-[#1B1930] dark:text-[#C5C0E6]'
+                  : 'border-black/10 bg-white/95 text-[#4E496E] dark:border-[#352F5E] dark:bg-[#1B1930]/95 dark:text-[#C5C0E6]'
               }`}
             >
               {t.label}
@@ -221,14 +246,26 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </div>
         <button
           type="button"
+          data-testid="mobile-open-numerologist"
           onClick={() => {
             playPixelSfx('tap');
-            onOpenWheel();
+            onOpenNumerologist(current);
           }}
-          aria-label="Открыть Колесо Вайба"
+          aria-label="Открыть Нумеролога Аркадия"
+          className="pixel-btn relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#2B1D59] text-white"
+        >
+          <PixelCrystalBallIcon className="h-6 w-6" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            playPixelSfx('tap');
+            onOpenGames();
+          }}
+          aria-label="Открыть мини-игры и Колесо Вайба"
           className="pixel-btn relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FFD147] text-[#1D1A33]"
         >
-          <PixelWheelIcon className="h-5 w-5" />
+          <PixelGamepadIcon className="h-5 w-5" />
           {wheelSpinsLeft > 0 && (
             <span className="font-mono-num absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-md border border-[#11101E] bg-[#FF3E6C] text-[10px] font-bold text-white">
               {wheelSpinsLeft}
@@ -237,6 +274,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </button>
         <button
           type="button"
+          data-testid="mobile-open-filters"
           onClick={onOpenFilters}
           aria-label="Открыть фильтры поиска"
           className="pixel-btn relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-[#1D1A33] dark:bg-[#1B1930] dark:text-white"
@@ -249,6 +287,33 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           )}
         </button>
       </div>
+
+      {/* Active Distance / City Teleport Indicator Bar */}
+      {(me.filters.searchCity || me.filters.maxDistanceKm < 250) && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#38BDF8]/35 bg-white/85 px-3.5 py-2 text-xs backdrop-blur-md dark:bg-[#1B1930]/85">
+          <div className="flex flex-wrap items-center gap-3 font-semibold">
+            {me.filters.searchCity && (
+              <span className="inline-flex items-center gap-1 text-[#38BDF8]">
+                <Plane className="h-3.5 w-3.5" />
+                Телепорт: {me.filters.searchCity}
+              </span>
+            )}
+            {me.filters.maxDistanceKm < 250 && (
+              <span className="inline-flex items-center gap-1 text-[#FF3E6C]">
+                <MapPin className="h-3.5 w-3.5" />
+                Радиус: до {me.filters.maxDistanceKm} км
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onOpenFilters}
+            className="font-pixel text-[11px] font-bold text-[#FF3E6C] hover:underline"
+          >
+            Изменить
+          </button>
+        </div>
+      )}
 
       {/* Main 3-zone desktop / single-column mobile grid */}
       <div className="grid grid-cols-1 gap-7 lg:grid-cols-[264px_minmax(0,440px)_minmax(0,1fr)] lg:items-start">
@@ -346,14 +411,28 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
             <button
               type="button"
+              data-testid="discover-open-games"
               onClick={() => {
                 playPixelSfx('tap');
-                onOpenWheel();
+                onOpenGames();
               }}
-              className="pixel-btn flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#FFD147] font-pixel text-sm font-bold text-[#1D1A33]"
+              className="pixel-btn flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#FFD147] font-pixel text-xs font-bold text-[#1D1A33]"
             >
-              <PixelWheelIcon className="h-4 w-4" />
-              Колесо Вайба ({wheelSpinsLeft})
+              <PixelGamepadIcon className="h-4 w-4" />
+              Мини-игры и Топ ({wheelSpinsLeft})
+            </button>
+
+            <button
+              type="button"
+              data-testid="discover-open-numerologist"
+              onClick={() => {
+                playPixelSfx('tap');
+                onOpenNumerologist(current);
+              }}
+              className="pixel-btn flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#6D28D9] to-[#A78BFA] font-pixel text-xs font-bold text-white"
+            >
+              <PixelCrystalBallIcon className="h-4 w-4" />
+              Нумеролог Аркадий
             </button>
 
             <button
@@ -631,6 +710,26 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   <PixelHeart className="anim-pixel-heart h-7 w-7 transition-transform duration-200 group-hover:scale-110" />
                 </button>
               </div>
+
+              {/* 10-Star Anonymous Like Mystery Action */}
+              <button
+                type="button"
+                data-testid="anon-like-card-btn"
+                disabled={busy}
+                onClick={() => void handleAction('anon_like')}
+                className="pixel-btn flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl bg-[#1D1A33] px-3.5 py-1.5 text-xs font-bold text-white dark:bg-[#231F44]"
+              >
+                <span className="inline-flex min-w-0 items-center gap-2 truncate">
+                  <PixelMask className="h-4 w-4 shrink-0 text-[#A78BFA]" />
+                  <span className="truncate sm:hidden">Анонимный лайк</span>
+                  <span className="hidden truncate sm:inline">Отправить анонимный лайк</span>
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-[#FFD147] px-2.5 py-1 font-mono-num text-[11px] font-bold text-[#11101E]">
+                  <span>{ANON_LIKE_STARS_COST}</span>
+                  <PixelStar className="h-3.5 w-3.5 text-[#11101E]" />
+                  <span>· баланс {me.starsBalance}</span>
+                </span>
+              </button>
             </div>
           ) : (
             <div className="pixel-card flex flex-col items-center justify-center rounded-2xl bg-white px-6 py-12 text-center dark:bg-[#1B1930]">
@@ -648,6 +747,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       minAge: 18,
                       maxAge: 45,
                       cityOnly: false,
+                      maxDistanceKm: 250,
+                      searchCity: '',
                       topic: 'all',
                       minHeight: 140,
                       maxHeight: 220,
@@ -761,6 +862,49 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       Открыть 3-шкальный разбор в Premium Black
                     </button>
                   )}
+                </div>
+              )}
+
+              {/* Pixel Numerologist Arkadiy Card */}
+              {numerologyPreview && (
+                <div className="rounded-2xl border-2 border-[#A78BFA]/45 bg-gradient-to-br from-[#231942] via-[#1B1930] to-[#141226] p-4 text-white">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <PixelNumerologistMascot casting size={44} />
+                      <div>
+                        <div className="font-pixel text-[11px] font-bold text-[#A78BFA]">
+                          Нумеролог Аркадий
+                        </div>
+                        <div className="font-display text-sm font-bold leading-tight">
+                          Числа {numerologyPreview.myNumber} + {numerologyPreview.partnerNumber}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="font-mono-num rounded-xl border border-[#FFD147]/40 bg-black/40 px-2.5 py-1 text-base font-extrabold text-[#FFD147]">
+                      {hasNumerologist ? `${numerologyPreview.harmonyScore}%` : '??%'}
+                    </div>
+                  </div>
+                  <p className="mt-2.5 text-xs leading-relaxed text-white/80">
+                    {hasNumerologist
+                      ? `${numerologyPreview.pairTitle}. ${numerologyPreview.advice}`
+                      : 'Аркадий уже считал вашу матрицу судьбы и скрытую химию чисел. Открой по подписке Lite+!'}
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="sidebar-open-numerologist"
+                    onClick={() => {
+                      playPixelSfx('tap');
+                      onOpenNumerologist(current);
+                    }}
+                    className="pixel-btn mt-3 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-[#A78BFA] font-pixel text-xs font-bold text-[#11101E]"
+                  >
+                    {!hasNumerologist && <Lock className="h-3.5 w-3.5" />}
+                    <span>
+                      {hasNumerologist
+                        ? 'Спросить Нумеролога Аркадия'
+                        : 'Открыть разбор с Аркадием'}
+                    </span>
+                  </button>
                 </div>
               )}
 
