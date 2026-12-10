@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import type { SubscriptionTier, WheelReward } from '../types';
 import { WHEEL_REWARDS } from '../lib/domain';
+import { useI18n } from '../lib/i18n';
 import { PixelMascot, PixelSparkle, PixelWheelIcon } from './PixelArt';
 import { emitPixelBurst } from './PixelFxCanvas';
 import { playPixelSfx } from '../lib/pixelAudio';
@@ -17,6 +18,15 @@ interface DailyWheelModalProps {
   onOpenSubscriptions: () => void;
 }
 
+const WHEEL_LABEL_EN: Record<string, string> = {
+  swipes_5: '+5 Swipes',
+  swipes_15: '+15 Swipes',
+  superlike_1: '+1 Superlike',
+  rewind_2: '+2 Rewinds',
+  likes_10: '+10 Rank Likes',
+  superlike_3: '+3 Superlikes',
+};
+
 export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
   open,
   spinsLeft,
@@ -26,11 +36,15 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
   onSpin,
   onOpenSubscriptions,
 }) => {
+  const { lang, tr } = useI18n();
   const [spinning, setSpinning] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [wonReward, setWonReward] = useState<WheelReward | null>(null);
 
   if (!open) return null;
+
+  const getRewardLabel = (item: WheelReward) =>
+    lang === 'en' ? WHEEL_LABEL_EN[item.id] ?? item.label : item.label;
 
   const handleSpin = async () => {
     if (spinning || spinsLeft <= 0) return;
@@ -38,7 +52,6 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
     setWonReward(null);
     triggerHaptic('medium');
 
-    // Start backend spin concurrently with chunky 2D pixel arcade light-chase animation
     const rewardPromise = onSpin();
 
     let step = 0;
@@ -59,7 +72,7 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
         setWonReward(reward);
         playPixelSfx('coin');
         triggerHaptic('success');
-        emitPixelBurst('wheel', window.innerWidth * 0.5, window.innerHeight * 0.4, reward.label);
+        emitPixelBurst('wheel', window.innerWidth * 0.5, window.innerHeight * 0.4, getRewardLabel(reward));
       }
     } finally {
       window.clearInterval(interval);
@@ -78,7 +91,7 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Закрыть Колесо Вайба"
+          aria-label={tr('Закрыть Колесо Вайба', 'Close Vibe Wheel')}
           className="pixel-btn absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#1D1A33] dark:bg-[#272446] dark:text-white"
         >
           <X className="h-5 w-5" />
@@ -88,16 +101,22 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
           <PixelMascot mood={wonReward ? 'party' : 'happy'} size={48} />
           <div>
             <div className="font-pixel text-xs font-bold text-[#FF3E6C]">
-              Ежедневная аркада · {spinsLeft} / {spinsMax} круток
+              {tr(
+                `Ежедневная аркада · ${spinsLeft} / ${spinsMax} круток`,
+                `Daily Arcade · ${spinsLeft} / ${spinsMax} spins`
+              )}
             </div>
             <h2 id="wheel-modal-title" className="font-display text-2xl font-bold leading-tight">
-              Колесо Вайба
+              {tr('Колесо Вайба', 'Vibe Wheel')}
             </h2>
           </div>
         </div>
 
         <p className="mt-2 text-xs text-[#5A557A] dark:text-[#B4AFD6]">
-          Крути пиксельный барабан каждый день и выигрывай свайпы, суперлайки, возвраты и +10 к рангу.
+          {tr(
+            'Крути пиксельный барабан каждый день и выигрывай свайпы, суперлайки, возвраты и +10 к рангу.',
+            'Spin daily to win bonus swipes, superlikes, rewinds, and +10 rank likes.'
+          )}
         </p>
 
         {/* 6-slot chunky pixel arcade reward grid */}
@@ -118,7 +137,7 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
                     className="inline-block h-3 w-3 shrink-0 border border-[#11101E]"
                     style={{ backgroundColor: item.color }}
                   />
-                  <span className="font-pixel text-sm font-bold">{item.label}</span>
+                  <span className="font-pixel text-sm font-bold">{getRewardLabel(item)}</span>
                 </div>
               </div>
             );
@@ -131,7 +150,9 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
             className="anim-pixel-squash mt-4 flex items-center justify-center gap-2 rounded-xl border-2 border-[#2CE8C6] bg-[#2CE8C6]/15 px-4 py-2.5 text-center text-sm font-bold text-[#0E7A68] dark:text-[#2CE8C6]"
           >
             <PixelSparkle className="h-4 w-4" />
-            <span>Выигрыш зачислен: {wonReward.label}!</span>
+            <span>
+              {tr('Выигрыш зачислен:', 'Reward credited:')} {getRewardLabel(wonReward)}!
+            </span>
           </div>
         )}
 
@@ -144,7 +165,9 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
               className="pixel-btn inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#FF3E6C] font-pixel text-base font-bold text-white disabled:opacity-60"
             >
               <PixelWheelIcon className="h-5 w-5" />
-              {spinning ? 'Крутим барабан...' : 'Крутить Колесо Вайба!'}
+              {spinning
+                ? tr('Крутим барабан...', 'Spinning...')
+                : tr('Крутить Колесо Вайба!', 'Spin Vibe Wheel!')}
             </button>
           ) : (
             <button
@@ -156,8 +179,11 @@ export const DailyWheelModal: React.FC<DailyWheelModalProps> = ({
               className="pixel-btn h-12 w-full rounded-xl bg-[#FFD147] font-pixel text-sm font-bold text-[#1D1A33]"
             >
               {tier === 'premium'
-                ? 'Крутки на сегодня использованы — приходи завтра!'
-                : 'Больше круток в Lite (2), Plus (3) и Premium (5)!'}
+                ? tr('Крутки на сегодня использованы — приходи завтра!', 'All spins used today — come back tomorrow!')
+                : tr(
+                    'Больше круток в Lite (2), Plus (3) и Premium (5)!',
+                    'More daily spins in Lite (2), Plus (3) & Premium (5)!'
+                  )}
             </button>
           )}
         </div>

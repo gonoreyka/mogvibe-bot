@@ -7,6 +7,8 @@ import { createServer as createViteServer } from 'vite';
 import {
   ANON_LIKE_STARS_COST,
   CARD_FRAMES,
+  DIRECT_CHAT_STARS_COST,
+  GAME_REVIVE_STARS_COST,
   HIDDEN_GIFT_STARS_COST,
   ONE_TIME_PRODUCTS,
   PIXEL_GIFTS,
@@ -291,6 +293,9 @@ function initDatabase(): void {
     'ALTER TABLE likes ADD COLUMN is_superlike INTEGER DEFAULT 0',
     'ALTER TABLE likes ADD COLUMN is_anonymous INTEGER DEFAULT 0',
     "ALTER TABLE matches ADD COLUMN source TEXT DEFAULT 'swipe'",
+    'ALTER TABLE matches ADD COLUMN is_direct_request INTEGER DEFAULT 0',
+    'ALTER TABLE matches ADD COLUMN direct_initiator_id INTEGER',
+    "ALTER TABLE matches ADD COLUMN request_status TEXT DEFAULT 'accepted'",
     "ALTER TABLE chat_messages ADD COLUMN gift_id TEXT DEFAULT ''",
     "ALTER TABLE chat_messages ADD COLUMN gift_record_id TEXT DEFAULT ''",
     'ALTER TABLE chat_messages ADD COLUMN is_hidden_gift INTEGER DEFAULT 0',
@@ -730,11 +735,25 @@ function seedDatabaseIfNeeded(): void {
     db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (1, 1010, 1)').run();
     db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (1010, 1, 1)').run();
     db.prepare(
-      "INSERT OR IGNORE INTO matches (user1_id, user2_id, source) VALUES (1, 1010, 'swipe')"
+      "INSERT OR IGNORE INTO matches (user1_id, user2_id, source, is_direct_request, request_status) VALUES (1, 1010, 'swipe', 0, 'accepted')"
     ).run();
     db.prepare(
       'INSERT OR IGNORE INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)'
     ).run('seed_msg_1', 'match:1:1010', 1010, 'Привет! Классный вайб в анкете — как проходит твоя неделя?');
+
+    // Seed 1 incoming Premium Direct Chat Request (no mutual like yet — user decides Accept or Delete!)
+    db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (1005, 1, 1)').run();
+    db.prepare(
+      "INSERT OR IGNORE INTO matches (user1_id, user2_id, source, is_direct_request, direct_initiator_id, request_status) VALUES (1, 1005, 'direct', 1, 1005, 'pending')"
+    ).run();
+    db.prepare(
+      'INSERT OR IGNORE INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)'
+    ).run(
+      'seed_direct_msg_1',
+      'match:1:1005',
+      1005,
+      '⚡ Прямой чат Premium: Привет! Увидел твою анкету в топе и решил написать сразу без ожидания мэтча. Пойдём на кофе? ☕'
+    );
   }
 
   // Seed lively Anonymous Group Rooms
@@ -1066,14 +1085,18 @@ function buildBootstrap(userId: number) {
     createdAt: String(r.like_created_at || ''),
   }));
 
-  // Matches
+  // Matches (including Premium Direct Chat Requests)
   const rawMatches = db
     .prepare(
-      `SELECT m.id AS match_id, m.user1_id, m.user2_id, m.user1_shared, m.user2_shared, m.source, m.created_at AS match_created_at, u.*
+      `SELECT m.id AS match_id, m.user1_id, m.user2_id, m.user1_shared, m.user2_shared, m.source,
+              COALESCE(m.is_direct_request, 0) AS is_direct_request,
+              m.direct_initiator_id,
+              COALESCE(m.request_status, 'accepted') AS request_status,
+              m.created_at AS match_created_at, u.*
        FROM matches m
        JOIN users u ON u.user_id = CASE WHEN m.user1_id = ? THEN m.user2_id ELSE m.user1_id END
        WHERE m.user1_id = ? OR m.user2_id = ?
-       ORDER BY m.created_at DESC`
+       ORDER BY m.rowid DESC`
     )
     .all(userId, userId, userId) as Record<string, unknown>[];
 
@@ -1099,7 +1122,12 @@ function buildBootstrap(userId: number) {
             ? 'room'
             : r.source === 'post'
               ? 'post'
-              : 'swipe',
+              : r.source === 'direct'
+                ? 'direct'
+                : 'swipe',
+      isDirectRequest: Boolean(r.is_direct_request),
+      directInitiatorId: r.direct_initiator_id != null ? Number(r.direct_initiator_id) : null,
+      requestStatus: r.request_status === 'pending' ? 'pending' : 'accepted',
       lastMessage: lastMsgRow?.text ?? null,
       createdAt: String(r.match_created_at || ''),
     };
@@ -1587,6 +1615,7 @@ async function startServer() {
     const boostsGrant = activeTier === 'premium' ? 3 : activeTier === 'plus' ? 1 : 0;
     const rewindsGrant = activeTier === 'premium' ? 99 : activeTier === 'plus' ? 10 : activeTier === 'lite' ? 3 : 1;
     const unlockLikes = activeTier !== 'free' ? 1 : 0;
+    const starsBonus = activeTier === 'premium' ? 50 : activeTier === 'plus' ? 15 : 0;
 
     db.prepare(
       `UPDATE users SET
@@ -1595,9 +1624,10 @@ async function startServer() {
         superlikes_left = MAX(superlikes_left, ?),
         boosts_left = boosts_left + ?,
         rewinds_left = MAX(rewinds_left, ?),
-        likes_unlocked = MAX(COALESCE(likes_unlocked, 0), ?)
+        likes_unlocked = MAX(COALESCE(likes_unlocked, 0), ?),
+        stars_balance = COALESCE(stars_balance, 50) + ?
        WHERE user_id = ?`
-    ).run(activeTier, `+${months * 30} days`, superlikesGrant, boostsGrant, rewindsGrant, unlockLikes, userId);
+    ).run(activeTier, `+${months * 30} days`, superlikesGrant, boostsGrant, rewindsGrant, unlockLikes, starsBonus, userId);
 
     const chargeId = `web_sub_${userId}_${activeTier}_${Date.now()}`;
     db.prepare(
@@ -1617,15 +1647,24 @@ async function startServer() {
     }
 
     if (itemId === 'boost_24h') {
-      db.prepare("UPDATE users SET boost_until = datetime('now', '+24 hours'), likes_count = likes_count + 3 WHERE user_id = ?").run(
+      db.prepare("UPDATE users SET boost_until = datetime('now', '+24 hours'), likes_count = likes_count + 5 WHERE user_id = ?").run(
         userId
       );
     } else if (itemId === 'superlikes_5') {
       db.prepare('UPDATE users SET superlikes_left = COALESCE(superlikes_left, 0) + 5 WHERE user_id = ?').run(userId);
     } else if (itemId === 'unlock_likes') {
       db.prepare('UPDATE users SET likes_unlocked = 1 WHERE user_id = ?').run(userId);
+    } else if (itemId === 'direct_pass_1') {
+      db.prepare('UPDATE users SET stars_balance = COALESCE(stars_balance, 50) + ? WHERE user_id = ?').run(
+        DIRECT_CHAT_STARS_COST,
+        userId
+      );
     } else if (itemId === 'stars_50') {
       db.prepare('UPDATE users SET stars_balance = COALESCE(stars_balance, 50) + 50 WHERE user_id = ?').run(userId);
+    } else if (itemId === 'stars_150') {
+      db.prepare('UPDATE users SET stars_balance = COALESCE(stars_balance, 50) + 180 WHERE user_id = ?').run(userId);
+    } else if (itemId === 'stars_500') {
+      db.prepare('UPDATE users SET stars_balance = COALESCE(stars_balance, 50) + 650 WHERE user_id = ?').run(userId);
     }
 
     const chargeId = `web_item_${userId}_${itemId}_${Date.now()}`;
@@ -1634,6 +1673,157 @@ async function startServer() {
     ).run(userId, chargeId, `stars:${itemId}`, product.stars);
 
     res.json({ purchased: itemId, bootstrap: buildBootstrap(userId) });
+  });
+
+  // ── Premium Direct Chat WITHOUT Mutual Like (Free for Premium Black, or 25 ⭐ Pass) ──
+  app.post('/api/direct-chat', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const targetId = Number(req.body?.targetId || 0);
+    const initialMessage = String(req.body?.initialMessage || '').trim().slice(0, 400);
+
+    if (!targetId || targetId === userId) {
+      res.status(400).json({ error: 'Некорректный получатель' });
+      return;
+    }
+
+    const me = getProfileById(userId);
+    const target = getProfileById(targetId);
+    if (!me || !target) {
+      res.status(404).json({ error: 'Анкета не найдена' });
+      return;
+    }
+
+    const [u1, u2] = [userId, targetId].sort((a, b) => a - b);
+    const existing = db
+      .prepare('SELECT id FROM matches WHERE user1_id = ? AND user2_id = ?')
+      .get(u1, u2) as { id: number } | undefined;
+
+    if (existing) {
+      res.json({
+        match: { matchId: existing.id, partnerId: targetId },
+        usedStars: 0,
+        bootstrap: buildBootstrap(userId),
+      });
+      return;
+    }
+
+    const hasUnlimitedDirect = canAccessFeature(me.subscriptionTier, 'direct_chat_no_match');
+    let usedStars = 0;
+
+    if (!hasUnlimitedDirect) {
+      if (me.starsBalance < DIRECT_CHAT_STARS_COST) {
+        res.status(402).json({
+          error: `Прямой чат без мэтча доступен в Premium Black или за ${DIRECT_CHAT_STARS_COST} ⭐`,
+          code: 'DIRECT_CHAT_PREMIUM_REQUIRED',
+        });
+        return;
+      }
+      usedStars = DIRECT_CHAT_STARS_COST;
+      db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?').run(
+        DIRECT_CHAT_STARS_COST,
+        userId
+      );
+      const chargeId = `web_direct_${userId}_${targetId}_${Date.now()}`;
+      db.prepare(
+        "INSERT OR IGNORE INTO payments (user_id, charge_id, payload, amount, currency) VALUES (?, ?, ?, ?, 'XTR')"
+      ).run(userId, chargeId, `stars:direct_chat:${targetId}`, DIRECT_CHAT_STARS_COST);
+    }
+
+    // Record outgoing like + boost target likes
+    db.prepare(
+      `INSERT INTO likes (from_id, to_id, is_like, message) VALUES (?, ?, 1, ?)
+       ON CONFLICT(from_id, to_id) DO UPDATE SET is_like = 1, created_at = CURRENT_TIMESTAMP`
+    ).run(userId, targetId, '⚡ Прямой чат без мэтча');
+    db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?').run(targetId);
+
+    const insertRes = db
+      .prepare(
+        `INSERT INTO matches (user1_id, user2_id, source, is_direct_request, direct_initiator_id, request_status)
+         VALUES (?, ?, 'direct', 1, ?, 'pending')`
+      )
+      .run(u1, u2, userId);
+
+    const roomKey = `match:${u1}:${u2}`;
+    db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text, is_system) VALUES (?, ?, 0, ?, 1)').run(
+      `sys_dir_${Date.now()}`,
+      roomKey,
+      `⚡ Прямой чат открыт! ${target.name} увидит твоё сообщение и решит — продолжить общение или удалить чат.`
+    );
+
+    if (initialMessage) {
+      db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
+        `dir_m_${Date.now()}`,
+        roomKey,
+        userId,
+        initialMessage
+      );
+    }
+
+    res.json({
+      match: { matchId: Number(insertRes.lastInsertRowid), partnerId: targetId },
+      usedStars,
+      bootstrap: buildBootstrap(userId),
+    });
+  });
+
+  // ── Recipient Accept or Delete a Pending Direct Chat Request ──────────────
+  app.post('/api/matches/:partnerId/request-action', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const partnerId = Number(req.params.partnerId || 0);
+    const action = req.body?.action === 'delete' ? 'delete' : 'accept';
+    const [u1, u2] = [userId, partnerId].sort((a, b) => a - b);
+    const roomKey = `match:${u1}:${u2}`;
+
+    if (action === 'delete') {
+      db.prepare('DELETE FROM matches WHERE user1_id = ? AND user2_id = ?').run(u1, u2);
+      db.prepare('DELETE FROM chat_messages WHERE room_key = ?').run(roomKey);
+      res.json({ action: 'delete', bootstrap: buildBootstrap(userId) });
+      return;
+    }
+
+    db.prepare(
+      "UPDATE matches SET request_status = 'accepted', is_direct_request = 0 WHERE user1_id = ? AND user2_id = ?"
+    ).run(u1, u2);
+    db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (?, ?, 1)').run(userId, partnerId);
+    db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text, is_system) VALUES (?, ?, 0, ?, 1)').run(
+      `sys_acc_${Date.now()}`,
+      roomKey,
+      '✨ Запрос принят! Теперь это взаимный мэтч — общайтесь без ограничений.'
+    );
+
+    res.json({ action: 'accept', bootstrap: buildBootstrap(userId) });
+  });
+
+  // ── Endless Mini-Game Revive (Second Chance for 10 ⭐) ────────────────────
+  app.post('/api/games/revive', (req: Request, res: Response) => {
+    const userId = resolveUserId(req);
+    const me = getProfileById(userId);
+    if (!me) {
+      res.status(404).json({ error: 'Профиль не найден' });
+      return;
+    }
+    if (me.starsBalance < GAME_REVIVE_STARS_COST) {
+      res.status(402).json({
+        error: `Нужно ${GAME_REVIVE_STARS_COST} ⭐ для второй жизни — пополни Stars в Тарифах!`,
+        code: 'NO_STARS',
+      });
+      return;
+    }
+    db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?').run(
+      GAME_REVIVE_STARS_COST,
+      userId
+    );
+    const chargeId = `web_revive_${userId}_${Date.now()}`;
+    db.prepare(
+      "INSERT OR IGNORE INTO payments (user_id, charge_id, payload, amount, currency) VALUES (?, ?, ?, ?, 'XTR')"
+    ).run(userId, chargeId, 'stars:game_revive', GAME_REVIVE_STARS_COST);
+
+    const updated = getProfileById(userId);
+    res.json({
+      revived: true,
+      starsBalance: updated?.starsBalance ?? 0,
+      bootstrap: buildBootstrap(userId),
+    });
   });
 
   app.post('/api/incoming-likes/respond', (req: Request, res: Response) => {

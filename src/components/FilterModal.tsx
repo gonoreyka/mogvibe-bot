@@ -9,6 +9,13 @@ import {
   ZODIAC_SIGNS,
   canAccessFeature,
 } from '../lib/domain';
+import {
+  getCityLabel,
+  getHabitLabel,
+  getTopicLabel,
+  getZodiacLabel,
+  useI18n,
+} from '../lib/i18n';
 import { playPixelSfx } from '../lib/pixelAudio';
 
 interface FilterModalProps {
@@ -46,6 +53,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
   onApply,
   onOpenPaywall,
 }) => {
+  const { lang, tr } = useI18n();
   const [draft, setDraft] = useState<UserFilters>(filters);
   const [saving, setSaving] = useState(false);
 
@@ -81,11 +89,11 @@ export const FilterModal: React.FC<FilterModalProps> = ({
         <div className="mx-auto mt-3 h-1.5 w-12 rounded-full bg-[#262144]/20 dark:bg-white/20 sm:hidden" />
 
         {/* Header */}
-        <div className="flex items-center justify-between border-b-2 border-[#262144]/15 px-6 py-4 dark:border-[#3D3669]">
+        <div className="flex items-center justify-between border-b-2 border-[#262144]/15 px-5 py-4 dark:border-[#3D3669] sm:px-6">
           <div className="flex items-center gap-2.5">
             <SlidersHorizontal className="h-4 w-4 text-[#FF3E6C]" />
             <h2 id="filter-dialog-title" className="font-display text-lg font-bold">
-              Фильтры поиска
+              {tr('Фильтры поиска', 'Search Filters')}
             </h2>
           </div>
           <div className="flex items-center gap-2">
@@ -98,12 +106,12 @@ export const FilterModal: React.FC<FilterModalProps> = ({
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 font-pixel text-xs font-bold text-[#5A557A] transition-colors hover:bg-black/5 hover:text-[#1D1A33] dark:text-[#B4AFD6] dark:hover:bg-white/5 dark:hover:text-white"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Сбросить
+              {tr('Сбросить', 'Reset')}
             </button>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Закрыть фильтры"
+              aria-label={tr('Закрыть фильтры', 'Close filters')}
               className="pixel-btn flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#1D1A33] dark:bg-[#272446] dark:text-white"
             >
               <X className="h-5 w-5" />
@@ -112,22 +120,24 @@ export const FilterModal: React.FC<FilterModalProps> = ({
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+        <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
           {/* Basic Filters */}
           <section className="space-y-4">
             <div className="font-pixel text-xs font-bold text-[#2CE8C6]">
-              Базовые параметры и расстояние
+              {tr('Базовые параметры и расстояние', 'Basics & Distance')}
             </div>
 
             {/* Gender */}
             <div>
-              <label className="mb-2 block text-xs font-semibold">Кого показывать</label>
+              <label className="mb-2 block text-xs font-semibold">
+                {tr('Кого показывать', 'Show me')}
+              </label>
               <div className="grid grid-cols-3 gap-1.5 rounded-2xl border-2 border-[#262144]/15 bg-[#FFF2DE] p-1 dark:border-[#3D3669] dark:bg-[#141226]">
                 {(
                   [
-                    { id: 'f', label: 'Девушек' },
-                    { id: 'm', label: 'Парней' },
-                    { id: 'all', label: 'Всех' },
+                    { id: 'f', label: tr('Девушек', 'Women') },
+                    { id: 'm', label: tr('Парней', 'Men') },
+                    { id: 'all', label: tr('Всех', 'Everyone') },
                   ] as { id: LookFor; label: string }[]
                 ).map((opt) => (
                   <button
@@ -149,7 +159,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
               </div>
             </div>
 
-            {/* Distance Radius Slider (Available to all users) */}
+            {/* Distance Radius Slider */}
             <div className="rounded-2xl border-2 border-[#262144]/15 bg-[#FFF2DE] p-4 dark:border-[#3D3669] dark:bg-[#141226]">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <label
@@ -157,13 +167,15 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                   className="inline-flex items-center gap-1.5 text-xs font-bold"
                 >
                   <MapPin className="h-3.5 w-3.5 text-[#FF3E6C]" />
-                  Поиск по расстоянию
+                  {tr('Поиск по расстоянию', 'Search radius')}
                 </label>
                 <span
                   data-testid="filter-distance-label"
                   className="font-mono-num rounded-lg bg-[#FF3E6C]/15 px-2 py-0.5 text-xs font-bold text-[#FF3E6C]"
                 >
-                  {draft.maxDistanceKm >= 250 ? 'Вся страна (250+ км)' : `до ${draft.maxDistanceKm} км`}
+                  {draft.maxDistanceKm >= 250
+                    ? tr('Вся страна (250+ км)', 'Nationwide (250+ km)')
+                    : tr(`до ${draft.maxDistanceKm} км`, `up to ${draft.maxDistanceKm} km`)}
                 </span>
               </div>
               <input
@@ -180,20 +192,20 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                 className="h-2 w-full cursor-pointer accent-[#FF3E6C]"
               />
               <div className="mt-1.5 flex justify-between font-mono-num text-[10px] text-[#5A557A] dark:text-[#B4AFD6]">
-                <span>5 км</span>
-                <span>25 км</span>
-                <span>50 км</span>
-                <span>100 км</span>
-                <span>250+ км</span>
+                <span>5 {tr('км', 'km')}</span>
+                <span>25 {tr('км', 'km')}</span>
+                <span>50 {tr('км', 'km')}</span>
+                <span>100 {tr('км', 'km')}</span>
+                <span>250+ {tr('км', 'km')}</span>
               </div>
             </div>
 
-            {/* City Teleport (Passport) — Lite+ subscription feature */}
+            {/* City Teleport (Passport) */}
             <div className="rounded-2xl border-2 border-[#38BDF8]/35 bg-gradient-to-br from-[#38BDF8]/10 via-transparent to-[#A78BFA]/10 p-4 dark:border-[#38BDF8]/40">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-pixel text-xs font-bold text-[#38BDF8]">
                   <Plane className="h-3.5 w-3.5" />
-                  Телепорт города (Passport)
+                  {tr('Телепорт города (Passport)', 'City Teleport (Passport)')}
                 </span>
                 {!hasCityTeleport ? (
                   <button
@@ -207,17 +219,20 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                     className="inline-flex items-center gap-1 rounded-lg bg-[#FF3E6C] px-2.5 py-1 font-pixel text-[11px] font-bold text-white whitespace-nowrap"
                   >
                     <Lock className="h-3 w-3" />
-                    С тарифа Lite (99 ₽)
+                    {tr('С тарифа Lite (99 ₽)', 'Lite+ (99 ₽)')}
                   </button>
                 ) : (
                   <span className="font-pixel text-[11px] font-bold text-[#2CE8C6]">
-                    {draft.searchCity ? `✈ ${draft.searchCity}` : 'Активен'}
+                    {draft.searchCity ? `✈ ${getCityLabel(draft.searchCity, lang)}` : tr('Активен', 'Active')}
                   </span>
                 )}
               </div>
 
               <p className="mb-3 text-xs text-[#5A557A] dark:text-[#B4AFD6]">
-                Ищи людей в любом другом городе — перед поездкой, отпуском или просто ради нового вайба.
+                {tr(
+                  'Ищи людей в любом другом городе — перед поездкой, отпуском или просто ради нового вайба.',
+                  'Discover people in any other city — before a trip, vacation, or just for fresh vibes.'
+                )}
               </p>
 
               <div className="flex flex-wrap gap-1.5">
@@ -233,7 +248,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                       : 'border-[#262144]/15 bg-white text-[#5A557A] dark:border-[#3D3669] dark:bg-[#141226] dark:text-[#C5C0E6]'
                   }`}
                 >
-                  Текущий город
+                  {tr('Текущий город', 'Current city')}
                 </button>
                 {TELEPORT_CITIES.map((cityName) => {
                   const selected = draft.searchCity.toLowerCase() === cityName.toLowerCase();
@@ -259,7 +274,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                       }`}
                     >
                       {!hasCityTeleport && <Lock className="h-3 w-3 opacity-60" />}
-                      {cityName}
+                      {getCityLabel(cityName, lang)}
                     </button>
                   );
                 })}
@@ -271,8 +286,8 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                   maxLength={40}
                   value={draft.searchCity}
                   onChange={(e) => setDraft((d) => ({ ...d, searchCity: e.target.value, cityOnly: false }))}
-                  placeholder="Или впиши любой город вручную..."
-                  aria-label="Город для телепорта"
+                  placeholder={tr('Или впиши любой город вручную...', 'Or type any city name...')}
+                  aria-label={tr('Город для телепорта', 'Teleport city')}
                   className="mt-2.5 h-10 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3 text-xs outline-none focus:border-[#38BDF8] dark:border-[#3D3669] dark:bg-[#141226]"
                 />
               )}
@@ -282,7 +297,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="filter-min-age" className="mb-1.5 block text-xs font-semibold">
-                  Возраст от
+                  {tr('Возраст от', 'Min age')}
                 </label>
                 <input
                   id="filter-min-age"
@@ -301,7 +316,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
               </div>
               <div>
                 <label htmlFor="filter-max-age" className="mb-1.5 block text-xs font-semibold">
-                  Возраст до
+                  {tr('Возраст до', 'Max age')}
                 </label>
                 <input
                   id="filter-max-age"
@@ -323,7 +338,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
             {/* Topic */}
             <div>
               <label htmlFor="filter-topic" className="mb-1.5 block text-xs font-semibold">
-                Тематическая комната
+                {tr('Тематическая комната', 'Topic vibe')}
               </label>
               <select
                 id="filter-topic"
@@ -333,7 +348,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
               >
                 {TOPICS.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.label}
+                    {getTopicLabel(t.id, t.label, lang)}
                   </option>
                 ))}
               </select>
@@ -354,7 +369,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                   }
                   className="h-4 w-4 accent-[#FF3E6C]"
                 />
-                <span>Только мой город</span>
+                <span>{tr('Только мой город', 'My city only')}</span>
               </label>
               <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm font-medium">
                 <input
@@ -363,18 +378,18 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                   onChange={(e) => setDraft((d) => ({ ...d, verifiedOnly: e.target.checked }))}
                   className="h-4 w-4 accent-[#FF3E6C]"
                 />
-                <span>Только верифицированные</span>
+                <span>{tr('Только верифицированные', 'Verified profiles only')}</span>
               </label>
             </div>
           </section>
 
           <hr className="border-[#262144]/15 dark:border-[#3D3669]" />
 
-          {/* Extended Filters (Height, Weight, Zodiac, Smoking, Drinking) */}
+          {/* Extended Filters */}
           <section className="space-y-4">
             <div className="flex items-center justify-between gap-3">
               <span className="font-pixel text-xs font-bold text-[#FFD147]">
-                Точные параметры (рост, вес, зодиак, привычки)
+                {tr('Точные параметры (рост, вес, зодиак, привычки)', 'Advanced (height, weight, zodiac, habits)')}
               </span>
               {!hasAdvanced && (
                 <button
@@ -386,7 +401,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                   className="inline-flex items-center gap-1 font-pixel text-xs font-bold text-[#FF3E6C] hover:underline whitespace-nowrap"
                 >
                   <Lock className="h-3 w-3" />
-                  С тарифа Lite (99 ₽)
+                  {tr('С тарифа Lite', 'Lite+')}
                 </button>
               )}
             </div>
@@ -395,7 +410,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="filter-min-height" className="mb-1.5 block text-xs font-semibold">
-                  Рост от (см)
+                  {tr('Рост от (см)', 'Min height (cm)')}
                 </label>
                 <input
                   id="filter-min-height"
@@ -411,7 +426,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
               </div>
               <div>
                 <label htmlFor="filter-max-height" className="mb-1.5 block text-xs font-semibold">
-                  Рост до (см)
+                  {tr('Рост до (см)', 'Max height (cm)')}
                 </label>
                 <input
                   id="filter-max-height"
@@ -431,7 +446,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="filter-min-weight" className="mb-1.5 block text-xs font-semibold">
-                  Вес от (кг)
+                  {tr('Вес от (кг)', 'Min weight (kg)')}
                 </label>
                 <input
                   id="filter-min-weight"
@@ -447,7 +462,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
               </div>
               <div>
                 <label htmlFor="filter-max-weight" className="mb-1.5 block text-xs font-semibold">
-                  Вес до (кг)
+                  {tr('Вес до (кг)', 'Max weight (kg)')}
                 </label>
                 <input
                   id="filter-max-weight"
@@ -466,7 +481,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
             {/* Zodiac */}
             <div>
               <label htmlFor="filter-zodiac" className="mb-1.5 block text-xs font-semibold">
-                Знак зодиака
+                {tr('Знак зодиака', 'Zodiac sign')}
               </label>
               <select
                 id="filter-zodiac"
@@ -474,10 +489,10 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                 onChange={(e) => setDraft((d) => ({ ...d, zodiac: e.target.value }))}
                 className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
               >
-                <option value="">Любой знак зодиака</option>
+                <option value="">{tr('Любой знак зодиака', 'Any zodiac sign')}</option>
                 {ZODIAC_SIGNS.map((sign) => (
                   <option key={sign} value={sign}>
-                    {sign}
+                    {getZodiacLabel(sign, lang)}
                   </option>
                 ))}
               </select>
@@ -487,7 +502,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="filter-smoking" className="mb-1.5 block text-xs font-semibold">
-                  Курение
+                  {tr('Курение', 'Smoking')}
                 </label>
                 <select
                   id="filter-smoking"
@@ -495,17 +510,17 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                   onChange={(e) => setDraft((d) => ({ ...d, smoking: e.target.value }))}
                   className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
                 >
-                  <option value="">Не важно</option>
+                  <option value="">{tr('Не важно', 'Any')}</option>
                   {SMOKING_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
-                      {opt}
+                      {getHabitLabel(opt, lang)}
                     </option>
                   ))}
                 </select>
               </div>
               <div>
                 <label htmlFor="filter-drinking" className="mb-1.5 block text-xs font-semibold">
-                  Алкоголь
+                  {tr('Алкоголь', 'Drinking')}
                 </label>
                 <select
                   id="filter-drinking"
@@ -513,10 +528,10 @@ export const FilterModal: React.FC<FilterModalProps> = ({
                   onChange={(e) => setDraft((d) => ({ ...d, drinking: e.target.value }))}
                   className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
                 >
-                  <option value="">Не важно</option>
+                  <option value="">{tr('Не важно', 'Any')}</option>
                   {DRINKING_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
-                      {opt}
+                      {getHabitLabel(opt, lang)}
                     </option>
                   ))}
                 </select>
@@ -526,14 +541,14 @@ export const FilterModal: React.FC<FilterModalProps> = ({
         </div>
 
         {/* Footer CTA */}
-        <div className="border-t-2 border-[#262144]/15 px-6 py-4 dark:border-[#3D3669]">
+        <div className="border-t-2 border-[#262144]/15 px-5 py-4 dark:border-[#3D3669] sm:px-6">
           <button
             type="button"
             disabled={saving}
             onClick={handleSave}
             className="pixel-btn h-12 w-full rounded-xl bg-[#FF3E6C] px-6 font-pixel text-sm font-bold text-white disabled:opacity-60"
           >
-            {saving ? 'Применяем...' : 'Применить фильтры'}
+            {saving ? tr('Применяем...', 'Applying...') : tr('Применить фильтры', 'Apply Filters')}
           </button>
         </div>
       </div>

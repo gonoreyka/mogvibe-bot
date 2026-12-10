@@ -372,15 +372,18 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     dailySwipes: -1,
     badge: 'VIP Максимум',
     features: [
+      'Прямой чат БЕЗ ответного лайка — пиши сразу ⚡',
       'Всё из Plus без ограничений + показ ×5 в топе',
       'Режим Невидимки и безлимитные суперлайки',
       '5 круток Колеса Вайба + 3 буста 24ч/неделю',
-      'VIP-подарки Алмаз и Золотой Дракон с салютом',
-      'Золотая рамка «Корона Legend» и VIP-аура в комнатах',
-      'Полная матрица Нумеролога Аркадия + 3D-разбор',
+      'VIP-подарки Алмаз и Золотой Дракон + +50 ⭐/мес',
+      'Золотая рамка «Корона Legend» и 3D-матрица Аркадия',
     ],
   },
 ];
+
+export const DIRECT_CHAT_STARS_COST = 25;
+export const GAME_REVIVE_STARS_COST = 10;
 
 export const TIER_COMPARISON_ROWS: {
   feature: string;
@@ -389,23 +392,33 @@ export const TIER_COMPARISON_ROWS: {
   plus: string;
   premium: string;
 }[] = [
+  { feature: 'Прямой чат без мэтча', free: '25 ⭐ за чат', lite: '25 ⭐ за чат', plus: '25 ⭐ / скидка', premium: 'Безлимит ⚡' },
   { feature: 'Свайпы в день', free: '30', lite: '100', plus: 'Безлимит', premium: 'Безлимит ×5' },
-  { feature: 'Кто тебя лайкнул', free: 'Скрыто', lite: 'Открыто', plus: 'Открыто', premium: 'Открыто' },
-  { feature: 'Поиск по расстоянию / Телепорт города', free: 'Радиус (км)', lite: '+ Любой город', plus: '+ Любой город', premium: '+ Любой город' },
-  { feature: 'Пиксель-Нумеролог Аркадий', free: 'Тизер числа', lite: 'Полный разбор', plus: 'Полный + Q&A', premium: 'VIP-матрица' },
-  { feature: 'Анонимные режимы', free: 'Искра + Блиц', lite: '+ Правда/Действие', plus: '+ Безлимит комнат', premium: '+ VIP-аура' },
-  { feature: 'Колесо Вайба (круток/день)', free: '1', lite: '2', plus: '3', premium: '5' },
-  { feature: 'Пиксель-подарки и TG-пересылка', free: 'Базовые + TG', lite: '4 шт. + TG', plus: '6 шт. + TG', premium: 'Все 8 + салют' },
-  { feature: 'Рамка анкеты и Невидимка', free: 'Классика', lite: 'Неон Мята', plus: 'Холо-Аркада', premium: 'Корона VIP + Невидимка' },
+  { feature: 'Кто лайкнул меня', free: 'Скрыто', lite: 'Открыто', plus: 'Открыто', premium: 'Открыто + топ' },
+  { feature: 'Телепорт города', free: 'Радиус (км)', lite: '+ Любой город', plus: '+ Любой город', premium: '+ Любой город' },
+  { feature: 'Нумеролог Аркадий', free: 'Тизер числа', lite: 'Полный разбор', plus: 'Полный + Q&A', premium: 'VIP-матрица' },
+  { feature: 'Суперлайки в день', free: '1', lite: '3', plus: '10', premium: 'Безлимит' },
+  { feature: 'Крутки Колеса Вайба', free: '1', lite: '2', plus: '3', premium: '5' },
+  { feature: 'Режим Невидимки', free: '—', lite: '—', plus: '—', premium: 'Включён' },
+  { feature: 'Рамка анкеты', free: 'Классика', lite: 'Неон Мята', plus: 'Холо-Аркада', premium: 'Корона VIP' },
 ];
 
 export const ONE_TIME_PRODUCTS: OneTimeProduct[] = [
   {
-    id: 'boost_24h',
-    name: 'Буст анкеты 24ч',
-    description: 'Анкета вылетает в топ ленты на сутки — в среднем ×3.5 больше пиксель-лайков',
+    id: 'direct_pass_1',
+    name: 'Прямой чат без мэтча ⚡',
+    description: 'Напиши любому человеку сразу в переписку без ответного лайка — он сам решит, продолжить ли',
     rub: 49,
     stars: 25,
+    badge: 'ХИТ',
+  },
+  {
+    id: 'boost_24h',
+    name: 'Буст в Топ на 24ч',
+    description: 'Анкета вылетает на верх ленты и Топа Лайков на сутки — в среднем ×5 больше симпатий',
+    rub: 59,
+    stars: 30,
+    badge: '×5 ЛАЙКОВ',
   },
   {
     id: 'superlikes_5',
@@ -423,10 +436,26 @@ export const ONE_TIME_PRODUCTS: OneTimeProduct[] = [
   },
   {
     id: 'stars_50',
-    name: 'Пак +50 Telegram Stars',
-    description: 'Хватит на 5 анонимных лайков (по 10 ⭐) на анкеты и посты других людей',
+    name: 'Пак +50 Telegram Stars ⭐',
+    description: 'На 5 анонимных лайков, ревайвы в играх (10 ⭐) или тайные сюрприз-боксы',
     rub: 99,
     stars: 50,
+  },
+  {
+    id: 'stars_150',
+    name: 'Пак +180 Stars (+20%) ⭐',
+    description: '150 ⭐ + 30 ⭐ в подарок — лучший выбор для подарков, прямых чатов и рекордов',
+    rub: 249,
+    stars: 150,
+    badge: 'ВЫГОДА +20%',
+  },
+  {
+    id: 'stars_500',
+    name: 'VIP Пак +650 Stars (+30%)',
+    description: '500 ⭐ + 150 ⭐ бонусом — хватит на дорогие Telegram-подарки и десятки прямых чатов',
+    rub: 749,
+    stars: 500,
+    badge: 'VIP +30%',
   },
 ];
 
@@ -551,7 +580,8 @@ export type PremiumFeature =
   | 'incognito'
   | 'deep_compatibility'
   | 'unlimited_rewinds'
-  | 'vip_room_aura';
+  | 'vip_room_aura'
+  | 'direct_chat_no_match';
 
 const TIER_ORDER: Record<SubscriptionTier, number> = {
   free: 0,
@@ -573,6 +603,7 @@ const FEATURE_MIN_TIER: Record<PremiumFeature, SubscriptionTier> = {
   deep_compatibility: 'premium',
   unlimited_rewinds: 'premium',
   vip_room_aura: 'premium',
+  direct_chat_no_match: 'premium',
 };
 
 export function canAccessFeature(tier: SubscriptionTier, feature: PremiumFeature): boolean {

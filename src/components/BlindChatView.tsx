@@ -25,6 +25,14 @@ import {
   canAccessFeature,
   getRankByLikes,
 } from '../lib/domain';
+import {
+  getCityLabel,
+  getGoalLabel,
+  getRankName,
+  getTopicLabel,
+  getZodiacLabel,
+  useI18n,
+} from '../lib/i18n';
 import { fetchAnonRoom, postAnonRoomMessage, sendRoomSecretLike } from '../lib/api';
 import { triggerHaptic } from '../lib/telegram';
 import { playPixelSfx } from '../lib/pixelAudio';
@@ -56,11 +64,25 @@ interface BlindChatViewProps {
 
 type HubSection = 'spark' | 'blitz' | 'truth_dare' | 'rooms';
 
-const ROOM_TOPICS: { id: Exclude<TopicKey, 'all'>; label: string }[] = [
-  { id: 'night_vibe', label: 'Ночной вайб' },
-  { id: 'cinema_games', label: 'Кино и игры' },
-  { id: 'romance', label: 'Романтика' },
-  { id: 'creative', label: 'Музыка и арт' },
+const ROOM_TOPICS: { id: Exclude<TopicKey, 'all'>; ruLabel: string }[] = [
+  { id: 'night_vibe', ruLabel: 'Ночной вайб' },
+  { id: 'cinema_games', ruLabel: 'Кино и игры' },
+  { id: 'romance', ruLabel: 'Романтика' },
+  { id: 'creative', ruLabel: 'Музыка и арт' },
+];
+
+const EN_ICEBREAKERS = [
+  'Coffee at noon or spontaneous midnight walk?',
+  'Which movie or game could you replay forever?',
+  'What is your ultimate comfort song right now?',
+  'Spontaneous flight tomorrow — where are we going?',
+];
+
+const EN_TRUTH_OR_DARE = [
+  { type: 'Truth', text: 'What is the boldest first-date idea you actually want to try?' },
+  { type: 'Dare', text: 'Describe your vibe tonight using only 3 words!' },
+  { type: 'Truth', text: 'Instant green flag that wins you over in 5 seconds?' },
+  { type: 'Dare', text: 'Send your most honest hot take about dating apps.' },
 ];
 
 export const BlindChatView: React.FC<BlindChatViewProps> = ({
@@ -77,6 +99,7 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
   onRoomMatched,
   onToast,
 }) => {
+  const { lang, tr } = useI18n();
   const [hubMode, setHubMode] = useState<HubSection>('spark');
   const [selectedTopic, setSelectedTopic] = useState<TopicKey>('all');
   const [input, setInput] = useState('');
@@ -123,7 +146,6 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
     roomEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [roomMessages.length]);
 
-  // Countdown for Blitz 3-min mode
   useEffect(() => {
     if (!session || session.mode !== 'blitz' || session.status !== 'chatting') return;
     setBlitzSeconds(180);
@@ -137,7 +159,12 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
     const modeToUse: BlindMode =
       modeOverride ?? (hubMode === 'rooms' ? 'spark' : hubMode);
     if (modeToUse === 'truth_dare' && !hasTruthDare) {
-      onToast('«Правда или Действие» открывается с тарифа Lite (99 ₽)');
+      onToast(
+        tr(
+          '«Правда или Действие» открывается с тарифа Lite (99 ₽)',
+          'Truth or Dare unlocks on Lite plan (99 ₽)'
+        )
+      );
       onOpenSubscriptions();
       return;
     }
@@ -167,9 +194,15 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
   };
 
   const handleTruthOrDare = () => {
-    const card = TRUTH_OR_DARE_CARDS[Math.floor(Math.random() * TRUTH_OR_DARE_CARDS.length)];
+    const deck = lang === 'en' ? EN_TRUTH_OR_DARE : TRUTH_OR_DARE_CARDS;
+    const card = deck[Math.floor(Math.random() * deck.length)];
     emitPixelBurst('gift', window.innerWidth * 0.5, window.innerHeight * 0.5, card.type.toUpperCase());
     void handleSend(undefined, `${card.type}: ${card.text}`);
+  };
+
+  const handleIcebreaker = () => {
+    const list = lang === 'en' ? EN_ICEBREAKERS : ICEBREAKERS;
+    void handleSend(undefined, list[Math.floor(Math.random() * list.length)]);
   };
 
   const handleReveal = async () => {
@@ -177,7 +210,12 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
     setLoading(true);
     playPixelSfx('reveal');
     triggerHaptic('success');
-    emitPixelBurst('superlike', window.innerWidth * 0.5, window.innerHeight * 0.4, 'АНКЕТЫ ОТКРЫТЫ!');
+    emitPixelBurst(
+      'superlike',
+      window.innerWidth * 0.5,
+      window.innerHeight * 0.4,
+      tr('АНКЕТЫ ОТКРЫТЫ!', 'REVEALED!')
+    );
     try {
       await onRequestReveal(session.sessionId);
     } finally {
@@ -219,47 +257,64 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
 
   const handleRoomSecretLike = async (targetUserId: number, alias: string) => {
     playPixelSfx('like');
-    emitPixelBurst('like', window.innerWidth * 0.5, window.innerHeight * 0.45, 'ТАЙНЫЙ ЛАЙК ♥');
+    emitPixelBurst(
+      'like',
+      window.innerWidth * 0.5,
+      window.innerHeight * 0.45,
+      tr('ТАЙНЫЙ ЛАЙК ♥', 'SECRET LIKE ♥')
+    );
     try {
       const res = await sendRoomSecretLike(roomTopic, targetUserId);
       setRoomMessages(res.messages);
       if (res.matched && res.matchedProfile) {
-        onToast(`Маска снята! Взаимный мэтч с ${alias}!`);
+        onToast(
+          tr(
+            `Маска снята! Взаимный мэтч с ${alias}!`,
+            `Masks off! Mutual match with ${alias}!`
+          )
+        );
         onRoomMatched(res.matchedProfile);
       }
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Ошибка тайного лайка');
+      onToast(err instanceof Error ? err.message : tr('Ошибка тайного лайка', 'Secret like failed'));
     }
   };
 
-  const activeTopicLabel =
-    TOPICS.find((t) => t.id === (session?.topic ?? selectedTopic))?.label ?? 'Все темы';
+  const activeTopicObj = TOPICS.find((t) => t.id === (session?.topic ?? selectedTopic));
+  const activeTopicLabel = activeTopicObj
+    ? getTopicLabel(activeTopicObj.id, activeTopicObj.label, lang)
+    : tr('Все темы', 'All vibes');
 
   const formatTimer = (sec: number) =>
     `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5 px-4 pb-28 pt-4 lg:px-8 lg:pb-24 lg:pt-6">
+    <div className="mx-auto w-full max-w-6xl space-y-4 px-3.5 pb-28 pt-3.5 sm:px-4 lg:space-y-5 lg:px-8 lg:pb-24 lg:pt-6">
       {/* Mode Switcher Bar (4 Anonymous Experiences) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="font-display text-2xl font-bold">Анонимная Вселенная</h1>
+          <h1 className="font-display text-2xl font-bold">
+            {tr('Анонимная Вселенная', 'Anonymous Universe')}
+          </h1>
           <p className="text-xs text-[#5A557A] dark:text-[#B4AFD6]">
-            Общайся в маске, играй в «Правда/Действие» или найди искру в общих комнатах
+            {tr(
+              'Общайся в маске, играй в «Правда/Действие» или найди искру в общих комнатах',
+              'Chat under a mask, play Truth/Dare, or spark a match in live group rooms'
+            )}
           </p>
         </div>
 
         <div
           role="tablist"
-          aria-label="Режимы анонимного чата"
-          className="flex flex-wrap items-center gap-1.5"
+          aria-label={tr('Режимы анонимного чата', 'Anonymous chat modes')}
+          className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center"
         >
           {(
             [
-              { id: 'spark', label: 'Искра 1-на-1', locked: false },
-              { id: 'blitz', label: 'Блиц 3 мин', locked: false },
-              { id: 'truth_dare', label: 'Правда/Действие', locked: !hasTruthDare },
-              { id: 'rooms', label: 'Комнаты', locked: false },
+              { id: 'spark', label: tr('Искра 1-на-1', 'Spark 1-on-1'), locked: false },
+              { id: 'blitz', label: tr('Блиц 3 мин', '3-Min Blitz'), locked: false },
+              { id: 'truth_dare', label: tr('Правда/Действие', 'Truth / Dare'), locked: !hasTruthDare },
+              { id: 'rooms', label: tr('Комнаты', 'Rooms'), locked: false },
             ] as { id: HubSection; label: string; locked: boolean }[]
           ).map((m) => (
             <button
@@ -271,7 +326,7 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                 playPixelSfx('tap');
                 setHubMode(m.id);
               }}
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 px-3.5 font-pixel text-xs font-bold transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border-2 px-3 font-pixel text-xs font-bold transition-colors whitespace-nowrap ${
                 hubMode === m.id
                   ? 'border-[#1D1A33] bg-[#FF3E6C] text-white shadow-[2px_2px_0px_#11101E] dark:border-white/25'
                   : 'border-black/10 bg-white text-[#4E496E] hover:text-[#1D1A33] dark:border-[#352F5E] dark:bg-[#1B1930] dark:text-[#C5C0E6] dark:hover:text-white'
@@ -286,18 +341,18 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
 
       {/* SECTION A: ANONYMOUS GROUP ROOMS */}
       {hubMode === 'rooms' ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
           <aside className="pixel-card space-y-3 rounded-2xl bg-white p-4 dark:bg-[#1B1930]">
             <div className="flex items-center gap-2">
               <PixelMascot mood="mystery" size={34} />
               <div>
-                <div className="font-pixel text-sm font-bold">Живые комнаты</div>
+                <div className="font-pixel text-sm font-bold">{tr('Живые комнаты', 'Live Rooms')}</div>
                 <div className="text-[11px] text-[#5A557A] dark:text-[#B4AFD6]">
-                  Маски скрывают анкеты
+                  {tr('Маски скрывают анкеты', 'Masks hide profiles')}
                 </div>
               </div>
             </div>
-            <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-1.5 lg:grid-cols-1">
               {ROOM_TOPICS.map((rt) => (
                 <button
                   key={rt.id}
@@ -312,14 +367,14 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                       : 'text-[#4E496E] hover:bg-black/5 dark:text-[#C5C0E6] dark:hover:bg-white/5'
                   }`}
                 >
-                  <span>{rt.label}</span>
+                  <span className="truncate">{getTopicLabel(rt.id, rt.ruLabel, lang)}</span>
                 </button>
               ))}
             </div>
             <div className="border-t border-black/8 pt-3 text-xs text-[#5A557A] dark:border-white/10 dark:text-[#B4AFD6]">
-              Сообщений сегодня:{' '}
+              {tr('Сообщений сегодня:', 'Messages today:')}{' '}
               <span className="font-mono-num font-bold text-[#2CE8C6]">
-                {roomLeft >= 9000 ? 'Безлимит' : roomLeft}
+                {roomLeft >= 9000 ? tr('Безлимит', 'Unlimited') : roomLeft}
               </span>
               {roomLeft < 9000 && (
                 <button
@@ -327,35 +382,43 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                   onClick={onOpenSubscriptions}
                   className="mt-1.5 block font-pixel text-xs font-bold text-[#FF3E6C] hover:underline"
                 >
-                  Открыть безлимит в Plus
+                  {tr('Открыть безлимит в Plus', 'Unlock unlimited in Plus')}
                 </button>
               )}
             </div>
           </aside>
 
           {/* Group Room Feed */}
-          <div className="pixel-card flex h-[540px] flex-col overflow-hidden rounded-2xl bg-white dark:bg-[#1B1930]">
-            <div className="flex items-center justify-between border-b-2 border-black/8 px-5 py-3.5 dark:border-[#352F5E]">
+          <div className="pixel-card flex h-[480px] flex-col overflow-hidden rounded-2xl bg-white dark:bg-[#1B1930] sm:h-[540px]">
+            <div className="flex items-center justify-between border-b-2 border-black/8 px-4 py-3 dark:border-[#352F5E]">
               <div className="flex items-center gap-2.5">
-                <PixelMask className="h-5 w-5 text-[#A78BFA]" />
+                <PixelMask className="h-5 w-5 shrink-0 text-[#A78BFA]" />
                 <div>
-                  <div className="font-pixel text-base font-bold">
-                    Комната: {ROOM_TOPICS.find((r) => r.id === roomTopic)?.label}
+                  <div className="font-pixel text-sm font-bold sm:text-base">
+                    {tr('Комната:', 'Room:')}{' '}
+                    {getTopicLabel(
+                      roomTopic,
+                      ROOM_TOPICS.find((r) => r.id === roomTopic)?.ruLabel ?? '',
+                      lang
+                    )}
                   </div>
                   <div className="text-[11px] text-[#5A557A] dark:text-[#B4AFD6]">
-                    Нажми ♥ рядом с анонимом, чтобы отправить Тайный лайк и снять маски!
+                    {tr(
+                      'Нажми ♥ рядом с анонимом, чтобы отправить Тайный лайк и снять маски!',
+                      'Tap ♥ next to anyone to send a Secret Like and reveal masks!'
+                    )}
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
+            <div className="flex-1 space-y-2.5 overflow-y-auto px-4 py-3.5">
               {roomMessages.map((msg) => {
                 const isMine = msg.senderId === myUserId;
                 return (
                   <div
                     key={msg.id}
-                    className={`rounded-2xl border-2 p-3.5 ${
+                    className={`rounded-2xl border-2 p-3 ${
                       msg.isVip
                         ? 'border-[#FFD147]/65 bg-[#FFD147]/10'
                         : isMine
@@ -364,21 +427,19 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         <span
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-[#11101E]"
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[#11101E]"
                           style={{ backgroundColor: msg.maskHue }}
                         >
                           <PixelMask className="h-3.5 w-3.5 text-[#11101E]" />
                         </span>
-                        <span className="font-pixel text-xs font-bold">
+                        <span className="truncate font-pixel text-xs font-bold">
                           {msg.alias}
-                          {isMine ? ' (ты)' : ''}
+                          {isMine ? tr(' (ты)', ' (you)') : ''}
                         </span>
                         {msg.isVip && (
-                          <span className="font-pixel text-[10px] font-bold text-[#FFD147]">
-                            VIP
-                          </span>
+                          <span className="font-pixel text-[10px] font-bold text-[#FFD147]">VIP</span>
                         )}
                       </div>
 
@@ -386,14 +447,14 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                         <button
                           type="button"
                           onClick={() => void handleRoomSecretLike(msg.senderId, msg.alias)}
-                          className={`pixel-btn inline-flex h-8 items-center gap-1 rounded-lg px-2.5 font-pixel text-[11px] font-bold ${
+                          className={`pixel-btn inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 font-pixel text-[11px] font-bold ${
                             msg.likedByMe
                               ? 'bg-[#2CE8C6] text-[#11101E]'
                               : 'bg-[#FF3E6C] text-white'
                           }`}
                         >
                           <PixelHeart className="h-3.5 w-3.5" />
-                          {msg.likedByMe ? 'Мэтч!' : 'Тайный лайк'}
+                          {msg.likedByMe ? tr('Мэтч!', 'Match!') : tr('Тайный лайк', 'Secret Like')}
                         </button>
                       )}
                     </div>
@@ -406,21 +467,21 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
 
             <form
               onSubmit={(e) => void handleSendRoomMsg(e)}
-              className="flex items-center gap-2 border-t-2 border-black/8 px-4 py-3 dark:border-[#352F5E]"
+              className="flex items-center gap-2 border-t-2 border-black/8 px-3 py-2.5 dark:border-[#352F5E]"
             >
               <input
                 type="text"
                 value={roomInput}
                 onChange={(e) => setRoomInput(e.target.value)}
-                placeholder="Написать в комнату под пиксельной маской..."
-                aria-label="Сообщение в анонимную комнату"
-                className="h-11 flex-1 rounded-xl border-2 border-black/10 bg-[#FFF8EE] px-4 text-sm outline-none focus:border-[#A78BFA] dark:border-[#352F5E] dark:bg-[#11101E]"
+                placeholder={tr('Написать в комнату под маской...', 'Message room under your mask...')}
+                aria-label={tr('Сообщение в анонимную комнату', 'Anonymous room message')}
+                className="h-10 min-w-0 flex-1 rounded-xl border-2 border-black/10 bg-[#FFF8EE] px-3.5 text-sm outline-none focus:border-[#A78BFA] dark:border-[#352F5E] dark:bg-[#11101E]"
               />
               <button
                 type="submit"
                 disabled={!roomInput.trim() || roomBusy}
-                aria-label="Отправить в комнату"
-                className="pixel-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#A78BFA] text-[#11101E] disabled:opacity-45"
+                aria-label={tr('Отправить в комнату', 'Send to room')}
+                className="pixel-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#A78BFA] text-[#11101E] disabled:opacity-45"
               >
                 <Send className="h-4 w-4" />
               </button>
@@ -428,44 +489,53 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
           </div>
         </div>
       ) : !session || session.status === 'idle' ? (
-        /* SECTION B: 1-on-1 BLIND CHAT LOBBY (Искра / Блиц 3 мин / Правда или Действие) */
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
-          <div className="pixel-card flex flex-col justify-between rounded-2xl bg-white p-6 dark:bg-[#1B1930] sm:p-7 lg:col-span-7">
+        /* SECTION B: 1-on-1 BLIND CHAT LOBBY */
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-stretch">
+          <div className="pixel-card flex flex-col justify-between rounded-2xl bg-white p-5 dark:bg-[#1B1930] sm:p-7 lg:col-span-7">
             <div>
               <div className="flex items-center gap-3">
                 <PixelMascot
                   mood={hubMode === 'truth_dare' ? 'party' : hubMode === 'blitz' ? 'love' : 'mystery'}
-                  size={52}
+                  size={48}
                 />
                 <div>
                   <div className="font-pixel text-xs font-bold text-[#2CE8C6]">
                     {hubMode === 'blitz'
-                      ? 'Скоростной раунд 180 секунд'
+                      ? tr('Скоростной раунд 180 секунд', '180-second speed round')
                       : hubMode === 'truth_dare'
-                        ? 'Интерактивная игра вслепую · Lite+'
-                        : 'Случайный собеседник без фото'}
+                        ? tr('Интерактивная игра вслепую · Lite+', 'Blind interactive game · Lite+')
+                        : tr('Случайный собеседник без фото', 'Random stranger with no photos')}
                   </div>
-                  <h2 className="font-display text-2xl font-bold">
+                  <h2 className="font-display text-xl font-bold sm:text-2xl">
                     {hubMode === 'blitz'
-                      ? 'Блиц-свидание 3 минуты'
+                      ? tr('Блиц-свидание 3 минуты', '3-Minute Speed Date')
                       : hubMode === 'truth_dare'
-                        ? 'Правда или Действие вслепую'
-                        : 'Анонимный чат «Искра»'}
+                        ? tr('Правда или Действие вслепую', 'Blind Truth or Dare')
+                        : tr('Анонимный чат «Искра»', 'Anonymous "Spark" Chat')}
                   </h2>
                 </div>
               </div>
 
               <p className="mt-3 text-sm leading-relaxed text-[#5A557A] dark:text-[#C5C0E6]">
                 {hubMode === 'blitz'
-                  ? 'У вас ровно 3 минуты, чтобы поймать общий ритм! Если переписка заходит — жмите «Обменяться анкетами» до конца таймера.'
+                  ? tr(
+                      'У вас ровно 3 минуты, чтобы поймать общий ритм! Если переписка заходит — жмите «Обменяться анкетами» до конца таймера.',
+                      'You have 3 minutes to catch the vibe! Click "Reveal Profiles" before time runs out if it clicks.'
+                    )
                   : hubMode === 'truth_dare'
-                    ? 'Вытягивай 2D пиксельные карточки «Правда» и «Действие» прямо в слепом чате — лучший способ убрать неловкость с первой секунды.'
-                    : 'Общаетесь без фото и имён — только живая переписка. Зашло общение? Обмениваетесь анкетами в один клик, а дальше решаете: лайк или следующий!'}
+                    ? tr(
+                        'Вытягивай 2D пиксельные карточки «Правда» и «Действие» прямо в слепом чате — лучший способ убрать неловкость с первой секунды.',
+                        'Draw pixel Truth or Dare cards right inside your blind chat — zero awkward small talk.'
+                      )
+                    : tr(
+                        'Общаетесь без фото и имён — только живая переписка. Зашло общение? Обмениваетесь анкетами в один клик, а дальше решаете: лайк или следующий!',
+                        'Chat with zero photos or names — pure chemistry first. Feeling a spark? Reveal profiles in one tap and decide: like or next!'
+                      )}
               </p>
 
               <div className="mt-5">
                 <div className="font-pixel mb-2 text-xs font-bold text-[#5A557A] dark:text-[#B4AFD6]">
-                  Выбери тему для подбора
+                  {tr('Выбери тему для подбора', 'Choose a topic')}
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {TOPICS.map((t) => (
@@ -476,47 +546,50 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                         playPixelSfx('tap');
                         setSelectedTopic(t.id);
                       }}
-                      className={`min-h-[42px] rounded-xl border-2 px-2.5 font-pixel text-xs font-bold transition-colors whitespace-nowrap ${
+                      className={`min-h-[40px] rounded-xl border-2 px-2.5 font-pixel text-xs font-bold transition-colors whitespace-nowrap ${
                         selectedTopic === t.id
                           ? 'border-[#1D1A33] bg-[#FF3E6C] text-white shadow-[2px_2px_0px_#11101E]'
                           : 'border-black/10 bg-[#FFF8EE] text-[#4E496E] dark:border-[#352F5E] dark:bg-[#141226] dark:text-[#C5C0E6]'
                       }`}
                     >
-                      {t.label}
+                      {getTopicLabel(t.id, t.label, lang)}
                     </button>
                   ))}
                 </div>
               </div>
             </div>
 
-            <div className="mt-7">
+            <div className="mt-6">
               <button
                 type="button"
                 disabled={loading}
                 onClick={() => void handleStart()}
-                className="pixel-btn inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#FF3E6C] px-6 font-pixel text-base font-bold text-white disabled:opacity-60 sm:w-auto sm:min-w-[280px]"
+                className="pixel-btn inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#FF3E6C] px-6 font-pixel text-sm font-bold text-white disabled:opacity-60 sm:w-auto sm:min-w-[260px]"
               >
                 <PixelSparkle className="h-4 w-4" />
                 {loading
-                  ? 'Ищем собеседника...'
+                  ? tr('Ищем собеседника...', 'Finding a match...')
                   : hubMode === 'truth_dare' && !hasTruthDare
-                    ? 'Открыть с Lite (99 ₽)'
-                    : 'Найти случайного собеседника'}
+                    ? tr('Открыть с Lite (99 ₽)', 'Unlock with Lite (99 ₽)')
+                    : tr('Найти случайного собеседника', 'Find Random Partner')}
               </button>
             </div>
           </div>
 
-          <div className="pixel-card flex flex-col justify-between rounded-2xl bg-white p-6 dark:bg-[#1B1930] sm:p-7 lg:col-span-5">
-            <h3 className="font-display text-lg font-bold">Как работает магия</h3>
-            <ol className="my-5 space-y-4 text-sm">
+          <div className="pixel-card flex flex-col justify-between rounded-2xl bg-white p-5 dark:bg-[#1B1930] sm:p-7 lg:col-span-5">
+            <h3 className="font-display text-lg font-bold">{tr('Как работает магия', 'How it works')}</h3>
+            <ol className="my-4 space-y-3.5 text-sm">
               <li className="flex gap-3">
                 <span className="font-mono-num flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 border-[#1D1A33] bg-[#2CE8C6] text-xs font-bold text-[#11101E]">
                   01
                 </span>
                 <div>
-                  <div className="font-semibold">Старт в маске</div>
+                  <div className="font-semibold">{tr('Старт в маске', 'Start incognito')}</div>
                   <p className="text-xs text-[#5A557A] dark:text-[#B4AFD6]">
-                    Никаких предрассудков — сначала только текст, шутки и общий вайб.
+                    {tr(
+                      'Никаких предрассудков — сначала только текст, шутки и общий вайб.',
+                      'No snap judgments — just real banter, humor, and chemistry.'
+                    )}
                   </p>
                 </div>
               </li>
@@ -525,9 +598,12 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                   02
                 </span>
                 <div>
-                  <div className="font-semibold">Зашло — меняетесь анкетами</div>
+                  <div className="font-semibold">{tr('Зашло — меняетесь анкетами', 'Reveal cards anytime')}</div>
                   <p className="text-xs text-[#5A557A] dark:text-[#B4AFD6]">
-                    В любой момент жми «Зашло! Обменяться анкетами» — откроются 2D-карточки обоих.
+                    {tr(
+                      'В любой момент жми «Обменяться анкетами» — откроются 2D-карточки обоих.',
+                      'Tap "Reveal" anytime to unlock both profile cards mutually.'
+                    )}
                   </p>
                 </div>
               </li>
@@ -536,25 +612,31 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                   03
                 </span>
                 <div>
-                  <div className="font-semibold">Лайк или следующий</div>
+                  <div className="font-semibold">{tr('Лайк или следующий', 'Like or next')}</div>
                   <p className="text-xs text-[#5A557A] dark:text-[#B4AFD6]">
-                    Понравилась анкета — ставь ♥ и переходите в Мэтчи с пиксельными подарками!
+                    {tr(
+                      'Понравилась анкета — ставь ♥ и переходите в Мэтчи с пиксельными подарками!',
+                      'Like their card to unlock Matches, Gifts & Telegram!'
+                    )}
                   </p>
                 </div>
               </li>
             </ol>
             <div className="border-t border-black/8 pt-3 text-xs text-[#5A557A] dark:border-white/10 dark:text-[#B4AFD6]">
-              Режим «Правда/Действие» доступен с Lite, а безлимит комнат — с Plus.
+              {tr(
+                'Режим «Правда/Действие» доступен с Lite, а безлимит комнат — с Plus.',
+                'Truth/Dare unlocks on Lite, unlimited rooms on Plus.'
+              )}
             </div>
           </div>
         </div>
       ) : (
         /* SECTION C: ACTIVE 1-on-1 BLIND CHAT THREAD */
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_350px]">
-          <div className="pixel-card flex h-[calc(100vh-230px)] min-h-[470px] max-h-[680px] flex-col overflow-hidden rounded-2xl bg-white dark:bg-[#1B1930]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="pixel-card flex h-[calc(100dvh-220px)] min-h-[430px] max-h-[660px] flex-col overflow-hidden rounded-2xl bg-white dark:bg-[#1B1930]">
             {/* Header */}
-            <div className="flex items-center justify-between gap-3 border-b-2 border-black/8 px-4 py-3 dark:border-[#352F5E]">
-              <div className="flex min-w-0 items-center gap-3">
+            <div className="flex items-center justify-between gap-2 border-b-2 border-black/8 px-3.5 py-2.5 dark:border-[#352F5E]">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-[#352F5E] bg-[#141226]">
                   {session.partner ? (
                     <ProfileMedia profile={session.partner} compact className="h-10 w-10" />
@@ -563,19 +645,21 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="truncate font-pixel text-base font-bold">
+                  <div className="truncate font-pixel text-sm font-bold sm:text-base">
                     {session.partner
                       ? `${session.partner.name}, ${session.partner.age}`
-                      : 'Анонимный собеседник'}
+                      : tr('Анонимный собеседник', 'Anonymous Stranger')}
                   </div>
-                  <div className="flex items-center gap-2 text-xs text-[#5A557A] dark:text-[#B4AFD6]">
-                    <span>{activeTopicLabel}</span>
+                  <div className="flex items-center gap-1.5 text-[11px] text-[#5A557A] dark:text-[#B4AFD6]">
+                    <span className="truncate">{activeTopicLabel}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono-num text-[#2CE8C6]">Вайб {session.vibeScore}%</span>
+                    <span className="font-mono-num shrink-0 text-[#2CE8C6]">
+                      {tr('Вайб', 'Vibe')} {session.vibeScore}%
+                    </span>
                     {session.mode === 'blitz' && session.status === 'chatting' && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono-num inline-flex items-center gap-1 font-bold text-[#FFD147]">
+                        <span className="font-mono-num inline-flex shrink-0 items-center gap-0.5 font-bold text-[#FFD147]">
                           <Clock className="h-3 w-3" />
                           {formatTimer(blitzSeconds)}
                         </span>
@@ -585,26 +669,24 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
                 {session.status === 'chatting' && (
                   <button
                     type="button"
                     disabled={loading}
                     onClick={() => void handleReveal()}
-                    className="pixel-btn inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#FF3E6C] px-3 font-pixel text-xs font-bold text-white whitespace-nowrap lg:hidden"
+                    className="pixel-btn inline-flex h-9 items-center gap-1 rounded-xl bg-[#FF3E6C] px-2.5 font-pixel text-[11px] font-bold text-white whitespace-nowrap lg:hidden"
                   >
                     <Eye className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Зашло! Обменяться анкетами</span>
-                    <span className="sm:hidden">Обменяться</span>
+                    <span>{tr('Открыть', 'Reveal')}</span>
                   </button>
                 )}
                 <button
                   type="button"
                   disabled={loading}
                   onClick={() => void handleStart(session.mode)}
-                  aria-label="Найти нового собеседника"
-                  title="Следующий собеседник"
-                  className="pixel-btn flex h-10 w-10 items-center justify-center rounded-xl bg-[#272446] text-white"
+                  aria-label={tr('Найти нового собеседника', 'Next partner')}
+                  className="pixel-btn flex h-9 w-9 items-center justify-center rounded-xl bg-[#272446] text-white"
                 >
                   <RefreshCw className="h-4 w-4" />
                 </button>
@@ -613,28 +695,31 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
 
             {/* Partner ready banner */}
             {session.status === 'chatting' && session.partnerReveal && (
-              <div className="flex items-center justify-between gap-3 border-b-2 border-[#FFD147]/40 bg-[#FFD147]/15 px-5 py-2 text-xs">
+              <div className="flex items-center justify-between gap-2 border-b-2 border-[#FFD147]/40 bg-[#FFD147]/15 px-4 py-2 text-xs">
                 <span className="font-semibold text-[#8A6506] dark:text-[#FFD147]">
-                  Собеседнику зашло общение и он(а) ждёт обмена анкетами!
+                  {tr(
+                    'Собеседник готов(а) обменяться анкетами!',
+                    'Your partner is ready to reveal profiles!'
+                  )}
                 </span>
                 <button
                   type="button"
                   onClick={() => void handleReveal()}
                   className="shrink-0 font-pixel text-xs font-bold text-[#FF3E6C] hover:underline whitespace-nowrap"
                 >
-                  Открыть!
+                  {tr('Открыть!', 'Reveal!')}
                 </button>
               </div>
             )}
 
             {/* Messages */}
-            <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+            <div className="flex-1 space-y-2.5 overflow-y-auto px-3.5 py-3.5">
               {session.messages.map((msg) => {
                 if (msg.isSystem) {
                   return (
                     <div
                       key={msg.id}
-                      className="mx-auto max-w-md rounded-xl border border-[#352F5E] bg-[#141226]/70 px-4 py-2 text-center text-xs text-[#D5D0F2]"
+                      className="mx-auto max-w-md rounded-xl border border-[#352F5E] bg-[#141226]/70 px-3.5 py-2 text-center text-xs text-[#D5D0F2]"
                     >
                       {msg.text}
                     </div>
@@ -644,7 +729,7 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                 return (
                   <div key={msg.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
                     <div
-                      className={`max-w-[82%] rounded-2xl border-2 px-4 py-2.5 text-sm leading-relaxed ${
+                      className={`max-w-[82%] break-words rounded-2xl border-2 px-3.5 py-2 text-sm leading-relaxed ${
                         isMine
                           ? 'rounded-br-sm border-[#1D1A33] bg-[#FF3E6C] text-white shadow-[2px_2px_0px_#11101E]'
                           : 'rounded-bl-sm border-black/10 bg-[#FFF8EE] text-[#1D1A33] dark:border-[#352F5E] dark:bg-[#141226] dark:text-[#F6F5FF]'
@@ -660,7 +745,7 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
               {session.partner && (session.status === 'revealed' || session.status === 'matched') && (
                 <div
                   data-testid="blind-revealed-card"
-                  className="pixel-card anim-pixel-pop mx-auto mt-4 max-w-sm overflow-hidden rounded-2xl bg-[#141226] text-white"
+                  className="pixel-card anim-pixel-pop mx-auto mt-3 max-w-sm overflow-hidden rounded-2xl bg-[#141226] text-white"
                 >
                   <div className="relative aspect-[4/3] w-full">
                     <ProfileMedia profile={session.partner} className="h-full w-full" />
@@ -676,11 +761,13 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                       </div>
                       <div className="mt-0.5 flex items-center gap-1.5 text-xs text-white/80">
                         <MapPin className="h-3 w-3 text-[#FF3E6C]" />
-                        <span>{session.partner.city}</span>
+                        <span>{getCityLabel(session.partner.city, lang)}</span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono-num">{session.partner.heightCm} см</span>
+                        <span className="font-mono-num">
+                          {session.partner.heightCm} {tr('см', 'cm')}
+                        </span>
                         <span aria-hidden="true">·</span>
-                        <span>{session.partner.zodiac}</span>
+                        <span>{getZodiacLabel(session.partner.zodiac, lang)}</span>
                       </div>
                     </div>
                   </div>
@@ -688,9 +775,11 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                     <div className="flex items-center justify-between text-xs">
                       <span className="inline-flex items-center gap-1 font-pixel font-bold text-[#FFD147]">
                         <PixelCrown className="h-3.5 w-3.5" />
-                        {getRankByLikes(session.partner.likesCount).name}
+                        {getRankName(getRankByLikes(session.partner.likesCount).name, lang)}
                       </span>
-                      <span className="text-[#2CE8C6]">{GOALS_MAP[session.partner.goal]}</span>
+                      <span className="text-[#2CE8C6]">
+                        {getGoalLabel(session.partner.goal, GOALS_MAP[session.partner.goal], lang)}
+                      </span>
                     </div>
                     <p className="text-xs leading-relaxed text-white/85">{session.partner.bio}</p>
 
@@ -703,7 +792,7 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                           className="pixel-btn inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-[#272446] font-pixel text-xs font-bold text-white"
                         >
                           <X className="h-4 w-4" />
-                          Пропустить
+                          {tr('Пропустить', 'Skip')}
                         </button>
                         <button
                           type="button"
@@ -712,7 +801,7 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                           className="pixel-btn inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-[#FF3E6C] font-pixel text-xs font-bold text-white"
                         >
                           <PixelHeart className="h-4 w-4" />
-                          Лайкнуть
+                          {tr('Лайкнуть', 'Like')}
                         </button>
                       </div>
                     )}
@@ -723,7 +812,7 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                         onClick={onOpenMatches}
                         className="pixel-btn h-11 w-full rounded-xl bg-[#2CE8C6] font-pixel text-xs font-bold text-[#11101E]"
                       >
-                        Перейти в Мэтчи и открыть Telegram
+                        {tr('Перейти в Мэтчи и открыть Telegram', 'Go to Matches & Open Telegram')}
                       </button>
                     )}
                   </div>
@@ -732,13 +821,13 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
 
               {session.status === 'ended' && (
                 <div className="mx-auto max-w-sm rounded-2xl border-2 border-[#352F5E] bg-[#141226] p-4 text-center text-white">
-                  <p className="font-pixel text-base font-bold">Диалог завершён</p>
+                  <p className="font-pixel text-base font-bold">{tr('Диалог завершён', 'Chat ended')}</p>
                   <button
                     type="button"
                     onClick={() => void handleStart(session.mode)}
                     className="pixel-btn mt-3 h-10 rounded-xl bg-[#FF3E6C] px-5 font-pixel text-xs font-bold text-white"
                   >
-                    Найти нового собеседника
+                    {tr('Найти нового собеседника', 'Find Next Stranger')}
                   </button>
                 </div>
               )}
@@ -750,19 +839,18 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
             {(session.status === 'chatting' || session.status === 'revealed') && (
               <form
                 onSubmit={(e) => void handleSend(e)}
-                className="flex items-center gap-2 border-t-2 border-black/8 px-4 py-3 dark:border-[#352F5E]"
+                className="flex items-center gap-1.5 border-t-2 border-black/8 px-3 py-2.5 dark:border-[#352F5E]"
               >
                 <button
                   type="button"
-                  onClick={
-                    session.mode === 'truth_dare'
-                      ? handleTruthOrDare
-                      : () => void handleSend(undefined, ICEBREAKERS[Math.floor(Math.random() * ICEBREAKERS.length)])
-                  }
+                  onClick={session.mode === 'truth_dare' ? handleTruthOrDare : handleIcebreaker}
                   disabled={loading}
-                  aria-label={session.mode === 'truth_dare' ? 'Вытянуть Правда или Действие' : 'Подкинуть тему'}
-                  title={session.mode === 'truth_dare' ? 'Карта Правда/Действие' : 'Подкинуть ледокол'}
-                  className="pixel-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FFD147] text-[#11101E]"
+                  aria-label={
+                    session.mode === 'truth_dare'
+                      ? tr('Вытянуть Правда или Действие', 'Draw Truth or Dare')
+                      : tr('Подкинуть тему', 'Icebreaker')
+                  }
+                  className="pixel-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFD147] text-[#11101E]"
                 >
                   <PixelDice className="h-5 w-5" />
                 </button>
@@ -770,15 +858,15 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="Напиши анонимное сообщение..."
-                  aria-label="Сообщение в анонимный чат"
-                  className="h-11 flex-1 rounded-xl border-2 border-black/10 bg-[#FFF8EE] px-4 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#352F5E] dark:bg-[#11101E]"
+                  placeholder={tr('Напиши анонимное сообщение...', 'Write an anonymous message...')}
+                  aria-label={tr('Сообщение в анонимный чат', 'Anonymous chat message')}
+                  className="h-10 min-w-0 flex-1 rounded-xl border-2 border-black/10 bg-[#FFF8EE] px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#352F5E] dark:bg-[#11101E]"
                 />
                 <button
                   type="submit"
                   disabled={!input.trim() || loading}
-                  aria-label="Отправить сообщение"
-                  className="pixel-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FF3E6C] text-white disabled:opacity-45"
+                  aria-label={tr('Отправить сообщение', 'Send message')}
+                  className="pixel-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FF3E6C] text-white disabled:opacity-45"
                 >
                   <Send className="h-4 w-4" />
                 </button>
@@ -786,13 +874,13 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
             )}
           </div>
 
-          {/* Desktop Right Rail: Animated Pixel Vibe Meter & Single Dominant CTA */}
+          {/* Desktop Right Rail */}
           <aside className="hidden space-y-5 lg:block">
             <div className="pixel-card rounded-2xl bg-white p-6 dark:bg-[#1B1930]">
               <div className="flex items-center justify-between">
                 <div>
                   <div className="font-pixel text-xs font-bold text-[#5A557A] dark:text-[#B4AFD6]">
-                    Температура вайба
+                    {tr('Температура вайба', 'Vibe meter')}
                   </div>
                   <div className="font-display text-3xl font-bold text-[#FF3E6C]">
                     <span className="font-mono-num">{session.vibeScore}%</span>
@@ -810,8 +898,14 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
 
               <p className="mt-3 text-xs leading-relaxed text-[#5A557A] dark:text-[#B4AFD6]">
                 {session.vibeScore >= 70
-                  ? 'Искра поймана! Самое время обменяться 2D-анкетами.'
-                  : 'Обменяйся парой фраз — шкала вайба заряжается от каждого сообщения.'}
+                  ? tr(
+                      'Искра поймана! Самое время обменяться 2D-анкетами.',
+                      'Spark locked! Perfect time to reveal profiles.'
+                    )
+                  : tr(
+                      'Обменяйся парой фраз — шкала вайба заряжается от каждого сообщения.',
+                      'Exchange a few lines — your vibe meter charges with every message.'
+                    )}
               </p>
 
               <div className="mt-5 space-y-2.5">
@@ -823,23 +917,19 @@ export const BlindChatView: React.FC<BlindChatViewProps> = ({
                     className="pixel-btn flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#FF3E6C] font-pixel text-sm font-bold text-white"
                   >
                     <Eye className="h-4 w-4" />
-                    Зашло! Обменяться анкетами
+                    {tr('Зашло! Обменяться анкетами', 'Reveal Profiles')}
                   </button>
                 )}
                 <button
                   type="button"
                   disabled={loading}
-                  onClick={
-                    session.mode === 'truth_dare'
-                      ? handleTruthOrDare
-                      : () => void handleSend(undefined, ICEBREAKERS[Math.floor(Math.random() * ICEBREAKERS.length)])
-                  }
+                  onClick={session.mode === 'truth_dare' ? handleTruthOrDare : handleIcebreaker}
                   className="pixel-btn flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#FFD147] font-pixel text-xs font-bold text-[#1D1A33]"
                 >
                   <PixelDice className="h-4 w-4" />
                   {session.mode === 'truth_dare'
-                    ? 'Карта «Правда или Действие»'
-                    : 'Подкинуть случайный вопрос'}
+                    ? tr('Карта «Правда или Действие»', 'Draw Truth or Dare')
+                    : tr('Подкинуть случайный вопрос', 'Random Icebreaker')}
                 </button>
               </div>
             </div>

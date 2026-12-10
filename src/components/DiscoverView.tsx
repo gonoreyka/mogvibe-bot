@@ -10,11 +10,14 @@ import {
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
+  Trophy,
   X,
+  Zap,
 } from 'lucide-react';
 import type { Profile, TopicKey, UserFilters } from '../types';
 import {
   ANON_LIKE_STARS_COST,
+  DIRECT_CHAT_STARS_COST,
   GOALS_MAP,
   TOPICS,
   canAccessFeature,
@@ -23,6 +26,17 @@ import {
   getNextRankProgress,
   getRankByLikes,
 } from '../lib/domain';
+import {
+  getBodyTypeLabel,
+  getCityLabel,
+  getGoalLabel,
+  getHabitLabel,
+  getMoodLabel,
+  getRankName,
+  getTopicLabel,
+  getZodiacLabel,
+  useI18n,
+} from '../lib/i18n';
 import { triggerHaptic } from '../lib/telegram';
 import { playPixelSfx } from '../lib/pixelAudio';
 import { emitPixelBurst } from './PixelFxCanvas';
@@ -54,6 +68,7 @@ interface DiscoverViewProps {
     action: 'like' | 'skip' | 'superlike' | 'anon_like',
     message?: string
   ) => Promise<void>;
+  onDirectChat: (target: Profile) => Promise<void>;
   onRewind: () => Promise<void>;
   onOpenBlind: () => void;
   onOpenSubscriptions: () => void;
@@ -80,12 +95,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   onOpenGames,
   onOpenNumerologist,
   onSwipe,
+  onDirectChat,
   onRewind,
   onOpenBlind,
   onOpenSubscriptions,
   onOpenRanks,
   onResetFilters,
 }) => {
+  const { lang, tr } = useI18n();
   const [dragX, setDragX] = useState(0);
   const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -102,6 +119,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
   const myRankProgress = getNextRankProgress(me.likesCount);
   const remainingSwipes = swipeLimit >= 9000 ? null : Math.max(0, swipeLimit - swipesToday);
+  const hasDirectUnlimited = canAccessFeature(me.subscriptionTier, 'direct_chat_no_match');
 
   useEffect(() => {
     setDetailsExpanded(false);
@@ -137,6 +155,18 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       setExitDir(null);
       setDragX(0);
       setDragY(0);
+    }
+  };
+
+  const handleDirectClick = async () => {
+    if (!current || busy) return;
+    setBusy(true);
+    playPixelSfx('coin');
+    triggerHaptic('medium');
+    try {
+      await onDirectChat(current);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -219,12 +249,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           : `translate3d(${dragX}px, ${dragY}px, 0) rotate(${dragX * 0.04}deg)`;
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 pb-28 pt-3 lg:px-8 lg:pb-24 lg:pt-5">
+    <div className="mx-auto w-full max-w-7xl px-3.5 pb-28 pt-2.5 sm:px-4 lg:px-8 lg:pb-24 lg:pt-5">
       {/* Mobile compact topic scroller (with smooth CSS edge mask!) + Numerologist + Arcade + Filter */}
-      <div className="mb-3 flex items-center gap-2 lg:hidden">
+      <div className="mb-2.5 flex items-center gap-1.5 lg:hidden">
         <div
           data-testid="mobile-topic-scroller"
-          className="scroll-fade-x flex flex-1 items-center gap-1.5 overflow-x-auto pb-1 pl-1 pr-8"
+          className="scroll-fade-x flex flex-1 items-center gap-1.5 overflow-x-auto pb-1 pl-0.5 pr-8"
         >
           {TOPICS.map((t) => (
             <button
@@ -234,16 +264,28 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 playPixelSfx('tap');
                 onSelectTopic(t.id);
               }}
-              className={`min-h-[38px] shrink-0 rounded-xl border-2 px-3.5 text-xs font-semibold transition-all whitespace-nowrap ${
+              className={`min-h-[38px] shrink-0 rounded-xl border-2 px-3 text-xs font-semibold transition-all whitespace-nowrap ${
                 activeTopic === t.id
                   ? 'border-[#1D1A33] bg-[#FF3E6C] text-white shadow-[2px_2px_0px_#11101E] dark:border-white/30'
                   : 'border-black/10 bg-white/95 text-[#4E496E] dark:border-[#352F5E] dark:bg-[#1B1930]/95 dark:text-[#C5C0E6]'
               }`}
             >
-              {t.label}
+              {getTopicLabel(t.id, t.label, lang)}
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          data-testid="mobile-open-ranks"
+          onClick={() => {
+            playPixelSfx('tap');
+            onOpenRanks();
+          }}
+          aria-label={tr('Открыть Топ Лайков', 'Open Top Likes')}
+          className="pixel-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#FF3E6C] dark:bg-[#1B1930] dark:text-[#FFD147]"
+        >
+          <Trophy className="h-4 w-4" />
+        </button>
         <button
           type="button"
           data-testid="mobile-open-numerologist"
@@ -251,10 +293,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             playPixelSfx('tap');
             onOpenNumerologist(current);
           }}
-          aria-label="Открыть Нумеролога Аркадия"
-          className="pixel-btn relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#2B1D59] text-white"
+          aria-label={tr('Открыть Нумеролога Аркадия', 'Open Numerologist Arkadiy')}
+          className="pixel-btn relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2B1D59] text-white"
         >
-          <PixelCrystalBallIcon className="h-6 w-6" />
+          <PixelCrystalBallIcon className="h-5 w-5" />
         </button>
         <button
           type="button"
@@ -262,8 +304,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             playPixelSfx('tap');
             onOpenGames();
           }}
-          aria-label="Открыть мини-игры и Колесо Вайба"
-          className="pixel-btn relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FFD147] text-[#1D1A33]"
+          aria-label={tr('Открыть мини-игры и Колесо Вайба', 'Open Arcade & Vibe Wheel')}
+          className="pixel-btn relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFD147] text-[#1D1A33]"
         >
           <PixelGamepadIcon className="h-5 w-5" />
           {wheelSpinsLeft > 0 && (
@@ -276,8 +318,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           type="button"
           data-testid="mobile-open-filters"
           onClick={onOpenFilters}
-          aria-label="Открыть фильтры поиска"
-          className="pixel-btn relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-[#1D1A33] dark:bg-[#1B1930] dark:text-white"
+          aria-label={tr('Открыть фильтры поиска', 'Open search filters')}
+          className="pixel-btn relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#1D1A33] dark:bg-[#1B1930] dark:text-white"
         >
           <SlidersHorizontal className="h-4 w-4" />
           {activeFiltersCount > 0 && (
@@ -295,13 +337,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             {me.filters.searchCity && (
               <span className="inline-flex items-center gap-1 text-[#38BDF8]">
                 <Plane className="h-3.5 w-3.5" />
-                Телепорт: {me.filters.searchCity}
+                {tr('Телепорт:', 'Teleport:')} {getCityLabel(me.filters.searchCity, lang)}
               </span>
             )}
             {me.filters.maxDistanceKm < 250 && (
               <span className="inline-flex items-center gap-1 text-[#FF3E6C]">
                 <MapPin className="h-3.5 w-3.5" />
-                Радиус: до {me.filters.maxDistanceKm} км
+                {tr(`Радиус: до ${me.filters.maxDistanceKm} км`, `Radius: up to ${me.filters.maxDistanceKm} km`)}
               </span>
             )}
           </div>
@@ -310,7 +352,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onClick={onOpenFilters}
             className="font-pixel text-[11px] font-bold text-[#FF3E6C] hover:underline"
           >
-            Изменить
+            {tr('Изменить', 'Edit')}
           </button>
         </div>
       )}
@@ -322,7 +364,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           <div className="pixel-card rounded-2xl bg-white p-4 dark:bg-[#1B1930]">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-pixel text-sm font-bold text-[#5A557A] dark:text-[#B4AFD6]">
-                Тематики
+                {tr('Тематики', 'Topics')}
               </h2>
               <button
                 type="button"
@@ -330,7 +372,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 className="inline-flex items-center gap-1.5 font-pixel text-xs font-bold text-[#FF3E6C] hover:underline whitespace-nowrap"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
-                Фильтры{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ''}
+                {tr('Фильтры', 'Filters')}
+                {activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ''}
               </button>
             </div>
             <div className="space-y-1.5">
@@ -350,7 +393,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                         : 'font-medium text-[#4E496E] hover:bg-black/[0.04] hover:text-[#1D1A33] dark:text-[#BDB8DD] dark:hover:bg-white/[0.05] dark:hover:text-white'
                     }`}
                   >
-                    <span className="truncate">{t.label}</span>
+                    <span className="truncate">{getTopicLabel(t.id, t.label, lang)}</span>
                   </button>
                 );
               })}
@@ -364,30 +407,31 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 <PixelMascot mood="happy" size={34} />
                 <div>
                   <div className="text-[11px] font-semibold text-[#5A557A] dark:text-[#B4AFD6]">
-                    Твой ранг
+                    {tr('Твой ранг', 'Your rank')}
                   </div>
                   <div className="font-pixel text-base font-bold leading-tight">
-                    {myRankProgress.current.name}
+                    {getRankName(myRankProgress.current.name, lang)}
                   </div>
                 </div>
               </div>
               <button
                 type="button"
+                data-testid="desktop-open-ranks"
                 onClick={onOpenRanks}
                 className="font-pixel text-xs font-bold text-[#FFD147] hover:underline"
               >
-                Топ
+                {tr('Топ Лайков', 'Top Likes')}
               </button>
             </div>
 
             <div>
               <div className="flex items-baseline justify-between text-xs">
                 <span className="font-mono-num font-bold text-[#2CE8C6]">
-                  {me.likesCount} лайков
+                  {me.likesCount} {tr('лайков', 'likes')}
                 </span>
                 {myRankProgress.next && (
                   <span className="text-[#5A557A] dark:text-[#B4AFD6]">
-                    ещё {myRankProgress.likesRemaining}
+                    {tr(`ещё ${myRankProgress.likesRemaining}`, `${myRankProgress.likesRemaining} more`)}
                   </span>
                 )}
               </div>
@@ -403,9 +447,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             </div>
 
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[#5A557A] dark:text-[#B4AFD6]">Свайпы сегодня</span>
+              <span className="text-[#5A557A] dark:text-[#B4AFD6]">{tr('Свайпы сегодня', 'Swipes today')}</span>
               <span className="font-mono-num font-bold">
-                {remainingSwipes === null ? 'Безлимит' : `${remainingSwipes} / ${swipeLimit}`}
+                {remainingSwipes === null ? tr('Безлимит', 'Unlimited') : `${remainingSwipes} / ${swipeLimit}`}
               </span>
             </div>
 
@@ -419,7 +463,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               className="pixel-btn flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#FFD147] font-pixel text-xs font-bold text-[#1D1A33]"
             >
               <PixelGamepadIcon className="h-4 w-4" />
-              Мини-игры и Топ ({wheelSpinsLeft})
+              {tr(`Аркада ∞ и Топ (${wheelSpinsLeft})`, `Endless Arcade (${wheelSpinsLeft})`)}
             </button>
 
             <button
@@ -432,7 +476,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               className="pixel-btn flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#6D28D9] to-[#A78BFA] font-pixel text-xs font-bold text-white"
             >
               <PixelCrystalBallIcon className="h-4 w-4" />
-              Нумеролог Аркадий
+              {tr('Нумеролог Аркадий', 'Numerologist Arkadiy')}
             </button>
 
             <button
@@ -441,17 +485,17 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               className="pixel-btn flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#272446] font-pixel text-xs font-bold text-white"
             >
               <PixelMask className="h-4 w-4 text-[#A78BFA]" />
-              Анонимные чаты и комнаты
+              {tr('Анонимные чаты и комнаты', 'Anon Chats & Rooms')}
             </button>
           </div>
         </aside>
 
         {/* CENTER STAGE: Interactive 2D Pixel Cartoon Swipe Deck */}
-        <section aria-label="Лента анкет" className="mx-auto w-full max-w-[440px]">
+        <section aria-label={tr('Лента анкет', 'Profile cards')} className="mx-auto w-full max-w-[440px]">
           {current ? (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               {/* Card Stack Container */}
-              <div className="relative aspect-[3/4.02] w-full select-none sm:aspect-[3/3.95]">
+              <div className="relative aspect-[3/3.92] w-full select-none sm:aspect-[3/3.95]">
                 {nextCard && (
                   <div
                     aria-hidden="true"
@@ -496,7 +540,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                         transform: `rotate(-8deg) scale(${Math.min(1.12, 0.85 + dragX / 300)})`,
                       }}
                     >
-                      ЛАЙК ♥
+                      {tr('ЛАЙК ♥', 'LIKE ♥')}
                     </div>
                   )}
                   {dragX < -36 && (
@@ -507,18 +551,20 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                         transform: `rotate(8deg) scale(${Math.min(1.12, 0.85 + Math.abs(dragX) / 300)})`,
                       }}
                     >
-                      СКИП ×
+                      {tr('СКИП ×', 'SKIP ×')}
                     </div>
                   )}
 
                   {/* Measured contrast scrim */}
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[56%] bg-gradient-to-t from-[#0C0B17]/95 via-[#0C0B17]/60 to-transparent" />
 
-                  {/* Top frosted contrast badges (always crisp even over bright sunlit pixel art) */}
+                  {/* Top frosted contrast badges */}
                   <div className="absolute inset-x-0 top-0 flex items-center justify-between px-3.5 pt-3.5 text-xs text-white">
                     <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#11101E]/72 px-2.5 py-1 font-semibold backdrop-blur-md">
                       <PixelCrown className="h-3.5 w-3.5 text-[#FFD147]" />
-                      <span style={{ color: candidateRank?.accent }}>{candidateRank?.name}</span>
+                      <span style={{ color: candidateRank?.accent }}>
+                        {candidateRank ? getRankName(candidateRank.name, lang) : ''}
+                      </span>
                       <span aria-hidden="true" className="text-white/40">
                         ·
                       </span>
@@ -526,13 +572,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     </div>
                     {compat && (
                       <div className="rounded-xl border border-[#FFD147]/35 bg-[#11101E]/75 px-2.5 py-1 font-mono-num text-xs font-bold text-[#FFD147] backdrop-blur-md">
-                        Вайб {compat.score}%
+                        {tr('Вайб', 'Vibe')} {compat.score}%
                       </div>
                     )}
                   </div>
 
                   {/* Bottom Card Editorial Overlay */}
-                  <div className="absolute inset-x-0 bottom-0 px-5 pb-4 text-white">
+                  <div className="absolute inset-x-0 bottom-0 px-4 pb-4 text-white sm:px-5">
                     <div className="flex items-end justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
@@ -542,19 +588,19 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                           {current.isVerified && (
                             <ShieldCheck
                               className="h-5 w-5 shrink-0 text-[#2CE8C6]"
-                              aria-label="Верифицированный профиль"
+                              aria-label={tr('Верифицированный профиль', 'Verified profile')}
                             />
                           )}
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-white/85">
                           <span className="inline-flex items-center gap-1">
                             <MapPin className="h-3.5 w-3.5 text-[#FF3E6C]" />
-                            {current.city} · {current.distanceKm} км
+                            {getCityLabel(current.city, lang)} · {current.distanceKm} {tr('км', 'km')}
                           </span>
                           <span aria-hidden="true" className="text-white/45">
                             ·
                           </span>
-                          <span className="text-[#FFD147]">{current.moodStatus}</span>
+                          <span className="text-[#FFD147]">{getMoodLabel(current.moodStatus, lang)}</span>
                         </div>
                       </div>
 
@@ -562,7 +608,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                         type="button"
                         onClick={() => setDetailsExpanded((v) => !v)}
                         aria-expanded={detailsExpanded}
-                        aria-label={detailsExpanded ? 'Свернуть анкету' : 'Подробнее об анкете'}
+                        aria-label={
+                          detailsExpanded
+                            ? tr('Свернуть анкету', 'Collapse profile')
+                            : tr('Подробнее об анкете', 'Expand profile')
+                        }
                         className="pixel-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#1B1930]/85 text-white"
                       >
                         {detailsExpanded ? <ChevronDown className="h-5 w-5" /> : <ChevronUp className="h-5 w-5" />}
@@ -571,16 +621,20 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
                     {/* Clean unboxed physical & lifestyle metadata */}
                     <div className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-white/80">
-                      <span className="font-mono-num">{current.heightCm} см</span>
+                      <span className="font-mono-num">
+                        {current.heightCm} {tr('см', 'cm')}
+                      </span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono-num">{current.weightKg} кг</span>
+                      <span className="font-mono-num">
+                        {current.weightKg} {tr('кг', 'kg')}
+                      </span>
                       <span aria-hidden="true">·</span>
-                      <span>{current.zodiac}</span>
+                      <span>{getZodiacLabel(current.zodiac, lang)}</span>
                       <span aria-hidden="true">·</span>
-                      <span>{current.smoking}</span>
+                      <span>{getHabitLabel(current.smoking, lang)}</span>
                     </div>
 
-                    <p className="mt-2 line-clamp-2 text-sm leading-snug text-white/95">
+                    <p className="mt-1.5 line-clamp-2 text-sm leading-snug text-white/95">
                       {current.bio}
                     </p>
                   </div>
@@ -591,26 +645,30 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               {detailsExpanded && (
                 <div className="pixel-card anim-pixel-pop space-y-3 rounded-2xl bg-white p-4 text-sm dark:bg-[#1B1930]">
                   <div className="flex items-center justify-between">
-                    <span className="font-pixel font-bold text-[#FF3E6C]">{GOALS_MAP[current.goal]}</span>
+                    <span className="font-pixel font-bold text-[#FF3E6C]">
+                      {getGoalLabel(current.goal, GOALS_MAP[current.goal], lang)}
+                    </span>
                     <span className="text-xs text-[#5A557A] dark:text-[#B4AFD6]">
-                      {current.bodyType}
+                      {getBodyTypeLabel(current.bodyType, lang)}
                     </span>
                   </div>
                   <p className="text-sm leading-relaxed text-[#383354] dark:text-[#D9D5F2]">
                     {current.bio}
                   </p>
                   <div className="grid grid-cols-2 gap-y-2 border-t border-black/8 pt-3 text-xs dark:border-white/10">
-                    <div className="text-[#5A557A] dark:text-[#B4AFD6]">Занятость</div>
-                    <div className="text-right font-semibold">{current.occupation || 'Не указано'}</div>
-                    <div className="text-[#5A557A] dark:text-[#B4AFD6]">Рост и вес</div>
-                    <div className="font-mono-num text-right font-semibold">
-                      {current.heightCm} см · {current.weightKg} кг
-                    </div>
-                    <div className="text-[#5A557A] dark:text-[#B4AFD6]">Курение / Алкоголь</div>
+                    <div className="text-[#5A557A] dark:text-[#B4AFD6]">{tr('Занятость', 'Work')}</div>
                     <div className="text-right font-semibold">
-                      {current.smoking} · {current.drinking}
+                      {current.occupation || tr('Не указано', 'Not listed')}
                     </div>
-                    <div className="text-[#5A557A] dark:text-[#B4AFD6]">Интересы</div>
+                    <div className="text-[#5A557A] dark:text-[#B4AFD6]">{tr('Рост и вес', 'Height & weight')}</div>
+                    <div className="font-mono-num text-right font-semibold">
+                      {current.heightCm} {tr('см', 'cm')} · {current.weightKg} {tr('кг', 'kg')}
+                    </div>
+                    <div className="text-[#5A557A] dark:text-[#B4AFD6]">{tr('Привычки', 'Habits')}</div>
+                    <div className="text-right font-semibold">
+                      {getHabitLabel(current.smoking, lang)} · {getHabitLabel(current.drinking, lang)}
+                    </div>
+                    <div className="text-[#5A557A] dark:text-[#B4AFD6]">{tr('Интересы', 'Interests')}</div>
                     <div className="text-right font-semibold">{current.interests.join(' · ')}</div>
                   </div>
                 </div>
@@ -620,14 +678,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               {complimentOpen && (
                 <div className="pixel-card anim-pixel-pop rounded-2xl bg-white p-4 dark:bg-[#1B1930]">
                   <label htmlFor="compliment-input" className="font-pixel mb-2 block text-sm font-bold">
-                    Лайк с посланием для {current.name}
+                    {tr(`Лайк с посланием для ${current.name}`, `Like with note for ${current.name}`)}
                   </label>
                   <div className="flex gap-2">
                     <input
                       id="compliment-input"
                       type="text"
                       maxLength={200}
-                      placeholder="Напиши фразу, которая точно зацепит..."
+                      placeholder={tr('Напиши фразу, которая точно зацепит...', 'Write an opener that stands out...')}
                       value={complimentText}
                       onChange={(e) => setComplimentText(e.target.value)}
                       className="h-11 flex-1 rounded-xl border-2 border-[#262144]/20 bg-[#FFF8EE] px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#11101E]"
@@ -638,14 +696,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       onClick={() => void handleAction('like', complimentText.trim())}
                       className="pixel-btn h-11 shrink-0 rounded-xl bg-[#FF3E6C] px-4 font-pixel text-sm font-bold text-white disabled:opacity-50"
                     >
-                      Шлю!
+                      {tr('Шлю!', 'Send!')}
                     </button>
                   </div>
                 </div>
               )}
 
               {/* Primary Chunky 2D Pixel Action Bar (5 tactile arcade buttons) */}
-              <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center justify-between gap-2 px-0.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -653,8 +711,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     void onRewind();
                   }}
                   disabled={busy}
-                  aria-label="Вернуть прошлую анкету"
-                  title="Вернуть (Rewind)"
+                  aria-label={tr('Вернуть прошлую анкету', 'Rewind last card')}
+                  title={tr('Вернуть (Rewind)', 'Rewind')}
                   className="pixel-btn group flex h-12 w-12 items-center justify-center rounded-xl bg-white text-[#5A557A] dark:bg-[#1B1930] dark:text-[#C5C0E6]"
                 >
                   <RotateCcw className="h-5 w-5 transition-transform duration-200 group-hover:-rotate-45" />
@@ -664,8 +722,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   type="button"
                   onClick={() => void handleAction('skip')}
                   disabled={busy}
-                  aria-label="Пропустить анкету"
-                  title="Пропустить (←)"
+                  aria-label={tr('Пропустить анкету', 'Skip profile')}
+                  title={tr('Пропустить (←)', 'Skip (←)')}
                   className="pixel-btn group flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-[#1D1A33] hover:bg-[#FFF0F3] dark:bg-[#23203D] dark:text-white"
                 >
                   <X className="h-6 w-6 transition-transform duration-200 group-hover:scale-110" />
@@ -678,8 +736,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     setComplimentOpen((v) => !v);
                   }}
                   disabled={busy}
-                  aria-label="Отправить лайк с сообщением"
-                  title="Лайк с сообщением"
+                  aria-label={tr('Отправить лайк с сообщением', 'Send like with message')}
+                  title={tr('Лайк с сообщением', 'Like with message')}
                   className="pixel-btn group flex h-12 w-12 items-center justify-center rounded-xl bg-[#FFD147] text-[#1D1A33]"
                 >
                   <MessageCircleHeart className="h-5 w-5 transition-transform duration-200 group-hover:scale-110" />
@@ -689,8 +747,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   type="button"
                   onClick={() => void handleAction('superlike')}
                   disabled={busy}
-                  aria-label="Поставить суперлайк"
-                  title="Суперлайк (↑)"
+                  aria-label={tr('Поставить суперлайк', 'Send Superlike')}
+                  title={tr('Суперлайк (↑)', 'Superlike (↑)')}
                   className="pixel-btn group relative flex h-12 w-12 items-center justify-center rounded-xl bg-[#38BDF8] text-[#11101E]"
                 >
                   <PixelStar className="h-5 w-5 transition-transform duration-200 group-hover:rotate-12 group-hover:scale-115" />
@@ -703,40 +761,60 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   type="button"
                   onClick={() => void handleAction('like')}
                   disabled={busy}
-                  aria-label="Поставить лайк"
-                  title="Лайк (→)"
+                  aria-label={tr('Поставить лайк', 'Like profile')}
+                  title={tr('Лайк (→)', 'Like (→)')}
                   className="pixel-btn group flex h-14 w-16 items-center justify-center rounded-2xl bg-[#FF3E6C] text-white"
                 >
                   <PixelHeart className="anim-pixel-heart h-7 w-7 transition-transform duration-200 group-hover:scale-110" />
                 </button>
               </div>
 
-              {/* 10-Star Anonymous Like Mystery Action */}
-              <button
-                type="button"
-                data-testid="anon-like-card-btn"
-                disabled={busy}
-                onClick={() => void handleAction('anon_like')}
-                className="pixel-btn flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl bg-[#1D1A33] px-3.5 py-1.5 text-xs font-bold text-white dark:bg-[#231F44]"
-              >
-                <span className="inline-flex min-w-0 items-center gap-2 truncate">
-                  <PixelMask className="h-4 w-4 shrink-0 text-[#A78BFA]" />
-                  <span className="truncate sm:hidden">Анонимный лайк</span>
-                  <span className="hidden truncate sm:inline">Отправить анонимный лайк</span>
-                </span>
-                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-[#FFD147] px-2.5 py-1 font-mono-num text-[11px] font-bold text-[#11101E]">
-                  <span>{ANON_LIKE_STARS_COST}</span>
-                  <PixelStar className="h-3.5 w-3.5 text-[#11101E]" />
-                  <span>· баланс {me.starsBalance}</span>
-                </span>
-              </button>
+              {/* Dual High-Conversion Monetization Row: 10⭐ Anon Like + Premium Direct Chat without Match */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="anon-like-card-btn"
+                  disabled={busy}
+                  onClick={() => void handleAction('anon_like')}
+                  className="pixel-btn flex min-h-[44px] items-center justify-between gap-1.5 rounded-2xl bg-[#1D1A33] px-3 py-1.5 text-xs font-bold text-white dark:bg-[#231F44]"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                    <PixelMask className="h-4 w-4 shrink-0 text-[#A78BFA]" />
+                    <span className="truncate">{tr('Анонимно', 'Anon Like')}</span>
+                  </span>
+                  <span className="font-mono-num shrink-0 rounded-lg bg-[#FFD147] px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#11101E]">
+                    {ANON_LIKE_STARS_COST} ⭐
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="discover-direct-chat-btn"
+                  disabled={busy}
+                  onClick={() => void handleDirectClick()}
+                  className="pixel-btn flex min-h-[44px] items-center justify-between gap-1.5 rounded-2xl bg-gradient-to-r from-[#FF3E6C] to-[#7C3AED] px-3 py-1.5 text-xs font-bold text-white"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                    <Zap className="h-3.5 w-3.5 shrink-0 text-[#FFD147]" />
+                    <span className="truncate">{tr('Написать сразу', 'Direct Chat')}</span>
+                  </span>
+                  <span className="font-mono-num shrink-0 rounded-lg bg-black/35 px-1.5 py-0.5 text-[10px] font-extrabold text-[#FFD147]">
+                    {hasDirectUnlimited ? 'VIP' : `${DIRECT_CHAT_STARS_COST} ⭐`}
+                  </span>
+                </button>
+              </div>
             </div>
           ) : (
             <div className="pixel-card flex flex-col items-center justify-center rounded-2xl bg-white px-6 py-12 text-center dark:bg-[#1B1930]">
               <PixelMascot mood="mystery" size={64} />
-              <h2 className="font-display mt-4 text-xl font-bold">Анкеты по фильтрам закончились</h2>
+              <h2 className="font-display mt-4 text-xl font-bold">
+                {tr('Анкеты по фильтрам закончились', 'No more profiles match filters')}
+              </h2>
               <p className="mt-2 max-w-xs text-sm text-[#5A557A] dark:text-[#B4AFD6]">
-                Расширь фильтры поиска или загляни в анонимные комнаты и «Искру»!
+                {tr(
+                  'Расширь фильтры поиска или загляни в анонимные комнаты и «Искру»!',
+                  'Widen your search filters or jump into Anonymous Rooms & Spark!'
+                )}
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
                 <button
@@ -762,14 +840,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   }
                   className="pixel-btn h-11 rounded-xl bg-[#FF3E6C] px-5 font-pixel text-sm font-bold text-white"
                 >
-                  Сбросить фильтры
+                  {tr('Сбросить фильтры', 'Reset filters')}
                 </button>
                 <button
                   type="button"
                   onClick={onOpenBlind}
                   className="pixel-btn h-11 rounded-xl bg-[#2CE8C6] px-5 font-pixel text-sm font-bold text-[#11101E]"
                 >
-                  В Анонимку
+                  {tr('В Анонимку', 'Open Anon')}
                 </button>
               </div>
             </div>
@@ -782,15 +860,17 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             <div className="pixel-card space-y-5 rounded-2xl bg-white p-6 dark:bg-[#1B1930]">
               <div>
                 <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#5A557A] dark:text-[#B4AFD6]">
-                  <span>Карточка персонажа</span>
-                  <span className="text-[#2CE8C6]">{GOALS_MAP[current.goal]}</span>
+                  <span>{tr('Карточка персонажа', 'Profile card')}</span>
+                  <span className="text-[#2CE8C6]">
+                    {getGoalLabel(current.goal, GOALS_MAP[current.goal], lang)}
+                  </span>
                 </div>
                 <h2 className="font-display mt-1 text-2xl font-bold">
                   {current.name}, {current.age}
                 </h2>
                 <div className="mt-1 flex items-center gap-2 text-xs text-[#5A557A] dark:text-[#B4AFD6]">
                   <Briefcase className="h-3.5 w-3.5 text-[#A78BFA]" />
-                  <span>{current.occupation || 'Свободный график'}</span>
+                  <span>{current.occupation || tr('Свободный график', 'Flexible schedule')}</span>
                 </div>
               </div>
 
@@ -800,27 +880,27 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
               <div className="divide-y divide-black/8 border-y border-black/8 text-sm dark:divide-white/8 dark:border-white/8">
                 <div className="flex items-center justify-between py-2">
-                  <span className="text-[#5A557A] dark:text-[#B4AFD6]">Настроение</span>
-                  <span className="font-semibold text-[#FF3E6C]">{current.moodStatus}</span>
+                  <span className="text-[#5A557A] dark:text-[#B4AFD6]">{tr('Настроение', 'Mood')}</span>
+                  <span className="font-semibold text-[#FF3E6C]">{getMoodLabel(current.moodStatus, lang)}</span>
                 </div>
                 <div className="flex items-center justify-between py-2">
-                  <span className="text-[#5A557A] dark:text-[#B4AFD6]">Рост / Вес</span>
+                  <span className="text-[#5A557A] dark:text-[#B4AFD6]">{tr('Рост / Вес', 'Height / Weight')}</span>
                   <span className="font-mono-num font-semibold">
-                    {current.heightCm} см · {current.weightKg} кг
+                    {current.heightCm} {tr('см', 'cm')} · {current.weightKg} {tr('кг', 'kg')}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2">
-                  <span className="text-[#5A557A] dark:text-[#B4AFD6]">Знак зодиака</span>
-                  <span className="font-semibold">{current.zodiac}</span>
+                  <span className="text-[#5A557A] dark:text-[#B4AFD6]">{tr('Знак зодиака', 'Zodiac')}</span>
+                  <span className="font-semibold">{getZodiacLabel(current.zodiac, lang)}</span>
                 </div>
                 <div className="flex items-center justify-between py-2">
-                  <span className="text-[#5A557A] dark:text-[#B4AFD6]">Привычки</span>
+                  <span className="text-[#5A557A] dark:text-[#B4AFD6]">{tr('Привычки', 'Habits')}</span>
                   <span className="font-semibold">
-                    {current.smoking} · {current.drinking}
+                    {getHabitLabel(current.smoking, lang)} · {getHabitLabel(current.drinking, lang)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2">
-                  <span className="text-[#5A557A] dark:text-[#B4AFD6]">Интересы</span>
+                  <span className="text-[#5A557A] dark:text-[#B4AFD6]">{tr('Интересы', 'Interests')}</span>
                   <span className="text-right font-semibold">{current.interests.join(' · ')}</span>
                 </div>
               </div>
@@ -829,28 +909,35 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 <div className="space-y-2.5">
                   <div className="flex items-baseline justify-between">
                     <span className="font-pixel text-sm font-bold text-[#5A557A] dark:text-[#B4AFD6]">
-                      Совместимость ({me.zodiac} + {current.zodiac})
+                      {tr('Совместимость', 'Compatibility')} ({getZodiacLabel(me.zodiac, lang)} +{' '}
+                      {getZodiacLabel(current.zodiac, lang)})
                     </span>
                     <span className="font-pixel text-lg font-bold text-[#FFD147]">
                       {compat.score}%
                     </span>
                   </div>
                   <p className="text-xs leading-relaxed text-[#5A557A] dark:text-[#B4AFD6]">
-                    {compat.verdict}
+                    {lang === 'en'
+                      ? compat.score >= 85
+                        ? 'Electric zodiac chemistry — instant spark & natural rhythm.'
+                        : compat.score >= 72
+                          ? 'Strong curiosity & warm balance — great date energy.'
+                          : 'Opposites attract — playful banter & unexpected chemistry.'
+                      : compat.verdict}
                   </p>
                   {hasDeepCompat ? (
                     <div className="grid grid-cols-3 gap-2 pt-1 text-center">
                       <div className="rounded-xl border-2 border-[#352F5E] bg-[#141226] p-2 text-white">
                         <div className="font-mono-num text-sm font-bold text-[#FF3E6C]">{compat.emotions}%</div>
-                        <div className="text-[11px] text-white/70">Эмоции</div>
+                        <div className="text-[11px] text-white/70">{tr('Эмоции', 'Emotions')}</div>
                       </div>
                       <div className="rounded-xl border-2 border-[#352F5E] bg-[#141226] p-2 text-white">
                         <div className="font-mono-num text-sm font-bold text-[#2CE8C6]">{compat.lifestyle}%</div>
-                        <div className="text-[11px] text-white/70">Ритм</div>
+                        <div className="text-[11px] text-white/70">{tr('Ритм', 'Lifestyle')}</div>
                       </div>
                       <div className="rounded-xl border-2 border-[#352F5E] bg-[#141226] p-2 text-white">
                         <div className="font-mono-num text-sm font-bold text-[#FFD147]">{compat.chemistry}%</div>
-                        <div className="text-[11px] text-white/70">Химия</div>
+                        <div className="text-[11px] text-white/70">{tr('Химия', 'Chemistry')}</div>
                       </div>
                     </div>
                   ) : (
@@ -859,7 +946,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       onClick={onOpenSubscriptions}
                       className="font-pixel text-xs font-bold text-[#FF3E6C] hover:underline"
                     >
-                      Открыть 3-шкальный разбор в Premium Black
+                      {tr('Открыть 3-шкальный разбор в Premium Black', 'Unlock 3-axis breakdown in Premium Black')}
                     </button>
                   )}
                 </div>
@@ -873,10 +960,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       <PixelNumerologistMascot casting size={44} />
                       <div>
                         <div className="font-pixel text-[11px] font-bold text-[#A78BFA]">
-                          Нумеролог Аркадий
+                          {tr('Нумеролог Аркадий', 'Numerologist Arkadiy')}
                         </div>
                         <div className="font-display text-sm font-bold leading-tight">
-                          Числа {numerologyPreview.myNumber} + {numerologyPreview.partnerNumber}
+                          {tr('Числа', 'Numbers')} {numerologyPreview.myNumber} + {numerologyPreview.partnerNumber}
                         </div>
                       </div>
                     </div>
@@ -886,8 +973,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   </div>
                   <p className="mt-2.5 text-xs leading-relaxed text-white/80">
                     {hasNumerologist
-                      ? `${numerologyPreview.pairTitle}. ${numerologyPreview.advice}`
-                      : 'Аркадий уже считал вашу матрицу судьбы и скрытую химию чисел. Открой по подписке Lite+!'}
+                      ? lang === 'en'
+                        ? `Pythagorean resonance ${numerologyPreview.harmonyScore}% between Life Paths ${numerologyPreview.myNumber} & ${numerologyPreview.partnerNumber}. Ask Arkadiy for date tips!`
+                        : `${numerologyPreview.pairTitle}. ${numerologyPreview.advice}`
+                      : tr(
+                          'Аркадий уже считал вашу матрицу судьбы и скрытую химию чисел. Открой по подписке Lite+!',
+                          'Arkadiy has already computed your destiny matrix & number chemistry. Unlock with Lite+!'
+                        )}
                   </p>
                   <button
                     type="button"
@@ -901,20 +993,23 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     {!hasNumerologist && <Lock className="h-3.5 w-3.5" />}
                     <span>
                       {hasNumerologist
-                        ? 'Спросить Нумеролога Аркадия'
-                        : 'Открыть разбор с Аркадием'}
+                        ? tr('Спросить Нумеролога Аркадия', 'Ask Numerologist Arkadiy')
+                        : tr('Открыть разбор с Аркадием', 'Unlock Arkadiy Reading')}
                     </span>
                   </button>
                 </div>
               )}
 
               <div className="text-[11px] text-[#7D789C]">
-                Клавиши: ← Скип · → Лайк · ↑ Суперлайк
+                {tr('Клавиши: ← Скип · → Лайк · ↑ Суперлайк', 'Keys: ← Skip · → Like · ↑ Superlike')}
               </div>
             </div>
           ) : (
             <div className="pixel-card rounded-2xl bg-white p-6 text-sm text-[#5A557A] dark:bg-[#1B1930] dark:text-[#B4AFD6]">
-              Как только появятся анкеты, здесь откроется подробный пиксель-разбор персонажа и совместимости.
+              {tr(
+                'Как только появятся анкеты, здесь откроется подробный пиксель-разбор персонажа и совместимости.',
+                'As soon as profiles appear, detailed compatibility and numerology breakdowns will show here.'
+              )}
             </div>
           )}
         </aside>

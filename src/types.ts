@@ -17,6 +17,7 @@ export type BillingCycle = 'month' | 'quarter' | 'year';
 export type SmokingHabit = 'Не курю' | 'Иногда' | 'Вейп' | 'Курю';
 export type DrinkingHabit = 'Не пью' | 'По праздникам' | 'Иногда' | 'Часто';
 
+export type Language = 'ru' | 'en';
 export type CardFrameId = 'classic' | 'mint' | 'holo' | 'gold';
 export type BlindMode = 'spark' | 'blitz' | 'truth_dare';
 
@@ -118,12 +119,22 @@ export interface SubscriptionPlan {
   features: string[];
 }
 
+export type OneTimeProductId =
+  | 'direct_pass_1'
+  | 'boost_24h'
+  | 'superlikes_5'
+  | 'unlock_likes'
+  | 'stars_50'
+  | 'stars_150'
+  | 'stars_500';
+
 export interface OneTimeProduct {
-  id: 'boost_24h' | 'superlikes_5' | 'unlock_likes' | 'stars_50';
+  id: OneTimeProductId;
   name: string;
   description: string;
   rub: number;
   stars: number;
+  badge?: string;
 }
 
 export interface TelegramGiftItem {
@@ -167,7 +178,10 @@ export interface MatchItem {
   myShared: boolean;
   theirShared: boolean;
   bothShared: boolean;
-  source: 'swipe' | 'blind' | 'room' | 'post';
+  source: 'swipe' | 'blind' | 'room' | 'post' | 'direct';
+  isDirectRequest?: boolean;
+  directInitiatorId?: number | null;
+  requestStatus?: 'accepted' | 'pending';
   lastMessage: string | null;
   createdAt: string;
 }

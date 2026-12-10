@@ -5,6 +5,7 @@ import type {
   BlindSessionState,
   MatchItem,
   MiniGameId,
+  OneTimeProductId,
   PostMoodTheme,
   Profile,
   SubscriptionTier,
@@ -22,7 +23,9 @@ import {
   fetchBootstrap,
   likePost,
   requestBlindReveal,
+  respondDirectRequest,
   respondIncomingLike,
+  reviveArcadeGame,
   rewindLastSkip,
   saveFilters,
   saveProfile,
@@ -32,10 +35,12 @@ import {
   setApiInitData,
   spinDailyWheel,
   startBlindChat,
+  startDirectChat,
   unboxGift,
   voteBlindReveal,
 } from './lib/api';
 import { initTelegramWebApp } from './lib/telegram';
+import { useI18n } from './lib/i18n';
 import { PixelFxCanvas } from './components/PixelFxCanvas';
 import { PixelMascot, PixelSkyBackdrop } from './components/PixelArt';
 import { LiquidGlassDock, type DockTabKey } from './components/LiquidGlassDock';
@@ -55,8 +60,10 @@ import { MatchModal } from './components/MatchModal';
 type TabKey = DockTabKey | 'plans' | 'ranks';
 
 export function App() {
+  const { tr } = useI18n();
   const [tab, setTab] = useState<TabKey>('discover');
   const [likesSubTab, setLikesSubTab] = useState<'likes' | 'matches'>('likes');
+  const [activeChatPartnerId, setActiveChatPartnerId] = useState<number | null>(null);
   const [data, setData] = useState<ExtendedBootstrapResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -96,6 +103,10 @@ export function App() {
     window.localStorage.setItem('mogvibe_theme', theme);
   }, [theme]);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [tab]);
+
   const loadBootstrap = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -103,7 +114,7 @@ export function App() {
       const res = await fetchBootstrap();
       setData(res);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Не удалось загрузить MogVibe');
+      setError(e instanceof Error ? e.message : 'Failed to load MogVibe');
     } finally {
       setLoading(false);
     }
@@ -132,7 +143,7 @@ export function App() {
       const res = await saveFilters({ ...data.me.filters, topic });
       setData(res.bootstrap);
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Ошибка обновления темы');
+      showToast(e instanceof Error ? e.message : tr('Ошибка обновления темы', 'Failed to update topic'));
     }
   };
 
@@ -140,9 +151,14 @@ export function App() {
     try {
       const res = await saveFilters(nextFilters);
       setData(res.bootstrap);
-      showToast(`Фильтры применены · найдено анкет: ${res.bootstrap.feed.length}`);
+      showToast(
+        tr(
+          `Фильтры применены · найдено анкет: ${res.bootstrap.feed.length}`,
+          `Filters applied · ${res.bootstrap.feed.length} profiles found`
+        )
+      );
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Не удалось применить фильтры');
+      showToast(e instanceof Error ? e.message : tr('Не удалось применить фильтры', 'Failed to apply filters'));
     }
   };
 
@@ -157,11 +173,13 @@ export function App() {
       if (res.matched && res.matchedProfile) {
         setMatchedProfile(res.matchedProfile);
       } else if (action === 'anon_like') {
-        showToast('Анонимный лайк отправлен за 10 ⭐!');
+        showToast(tr('Анонимный лайк отправлен за 10 ⭐!', 'Anonymous like sent for 10 ⭐!'));
       } else if (action === 'superlike') {
-        showToast('Суперлайк отправлен!');
+        showToast(tr('Суперлайк отправлен!', 'Superlike sent!'));
       } else if (message) {
-        showToast('Лайк с сообщением отправлен!');
+        showToast(tr('Лайк с сообщением отправлен!', 'Like with message sent!'));
+      } else if (action === 'like') {
+        showToast(tr('Лайк отправлен! ♥', 'Like sent! ♥'));
       }
     } catch (e) {
       const err = e as Error & { code?: string };
@@ -169,6 +187,87 @@ export function App() {
       if (err.code === 'SWIPE_LIMIT' || err.code === 'NO_SUPERLIKES' || err.code === 'NO_STARS') {
         setTab('plans');
       }
+    }
+  };
+
+  const handleDirectChat = async (target: Profile) => {
+    try {
+      const res = await startDirectChat(target.userId);
+      setData(res.bootstrap);
+      setActiveChatPartnerId(target.userId);
+      setLikesSubTab('matches');
+      setTab('likes');
+      if (res.usedStars > 0) {
+        showToast(
+          tr(
+            `Прямой чат с ${target.name} открыт за ${res.usedStars} ⭐!`,
+            `Direct chat with ${target.name} opened for ${res.usedStars} ⭐!`
+          )
+        );
+      } else {
+        showToast(
+          tr(
+            `⚡ Premium Direct: чат с ${target.name} открыт без мэтча!`,
+            `⚡ Premium Direct: chat with ${target.name} opened without waiting!`
+          )
+        );
+      }
+    } catch (e) {
+      const err = e as Error & { code?: string };
+      if (err.code === 'DIRECT_CHAT_PREMIUM_REQUIRED') {
+        showToast(
+          tr(
+            'Прямой чат без мэтча доступен в Premium Black или за 25 ⭐!',
+            'Direct Chat without a match requires Premium Black or 25 ⭐!'
+          )
+        );
+        setTab('plans');
+      } else {
+        showToast(err.message || tr('Не удалось открыть прямой чат', 'Could not open direct chat'));
+      }
+    }
+  };
+
+  const handleRespondDirectRequest = async (partnerId: number, action: 'accept' | 'delete') => {
+    try {
+      const res = await respondDirectRequest(partnerId, action);
+      setData(res.bootstrap);
+      if (action === 'accept') {
+        showToast(
+          tr(
+            'Запрос принят! Теперь это полноценный мэтч и чат ♥',
+            'Request accepted! Full match & chat unlocked ♥'
+          )
+        );
+      } else {
+        setActiveChatPartnerId(null);
+        showToast(tr('Запрос удалён из чатов', 'Direct request deleted'));
+      }
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : tr('Ошибка обработки запроса', 'Failed to process request'));
+    }
+  };
+
+  const handleReviveGame = async (): Promise<boolean> => {
+    try {
+      const res = await reviveArcadeGame();
+      setData(res.bootstrap);
+      showToast(
+        tr('Вторая жизнь активирована (-10 ⭐)! Продолжай комбо!', 'Second Chance active (-10 ⭐)! Keep going!')
+      );
+      return true;
+    } catch (e) {
+      const err = e as Error & { code?: string };
+      showToast(
+        err.code === 'NO_STARS'
+          ? tr('Нужно 10 ⭐ для Второй жизни — пополни баланс!', 'Need 10 ⭐ for Second Chance — top up Stars!')
+          : err.message
+      );
+      if (err.code === 'NO_STARS') {
+        setGamesModalOpen(false);
+        setTab('plans');
+      }
+      return false;
     }
   };
 
@@ -180,9 +279,9 @@ export function App() {
     try {
       const res = await createPost(input);
       setData(res.bootstrap);
-      showToast('Пост опубликован в ленте!');
+      showToast(tr('Пост опубликован в ленте!', 'Post published to the feed!'));
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Не удалось опубликовать пост');
+      showToast(e instanceof Error ? e.message : tr('Не удалось опубликовать пост', 'Failed to publish post'));
     }
   };
 
@@ -193,7 +292,7 @@ export function App() {
       if (res.matched && res.matchedProfile) {
         setMatchedProfile(res.matchedProfile);
       } else if (anonymous) {
-        showToast('Анонимный лайк посту отправлен за 10 ⭐!');
+        showToast(tr('Анонимный лайк посту отправлен за 10 ⭐!', 'Anonymous post like sent for 10 ⭐!'));
       }
     } catch (e) {
       const err = e as Error & { code?: string };
@@ -215,15 +314,20 @@ export function App() {
       if (res.awarded) {
         showToast(
           res.isNewRecord
-            ? `Новый рекорд! Награда: ${res.rewardLabel}!`
-            : `Награда за игру: ${res.rewardLabel}!`
+            ? tr(`Новый рекорд! Награда: ${res.rewardLabel}!`, `New Record! Reward: ${res.rewardLabel}!`)
+            : tr(`Награда за игру: ${res.rewardLabel}!`, `Game reward: ${res.rewardLabel}!`)
         );
       } else if (res.isNewRecord) {
-        showToast(`Новый рекорд сохранён в Топе мини-игр (${score} очк.)!`);
+        showToast(
+          tr(
+            `Новый рекорд сохранён в Топе мини-игр (${score} очк.)!`,
+            `New record saved to Arcade Top (${score} pts)!`
+          )
+        );
       }
       return { awarded: res.awarded, rewardLabel: res.rewardLabel, isNewRecord: res.isNewRecord };
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Не удалось получить награду');
+      showToast(e instanceof Error ? e.message : tr('Не удалось получить награду', 'Failed to claim reward'));
       return null;
     }
   };
@@ -241,13 +345,13 @@ export function App() {
       if (payload.isTgRelay) {
         showToast(
           payload.isHidden
-            ? 'Тайный Telegram-подарок передан боту на пересылку! 🎁'
-            : 'Telegram-подарок отправлен через бота получателю! 🎁'
+            ? tr('Тайный Telegram-подарок передан боту на пересылку! 🎁', 'Secret Telegram gift handed to Bot for relay! 🎁')
+            : tr('Telegram-подарок отправлен через бота получателю! 🎁', 'Telegram gift relayed to recipient via Bot! 🎁')
         );
       } else if (payload.isHidden) {
-        showToast('Тайный сюрприз-бокс отправлен (-10 ⭐)!');
+        showToast(tr('Тайный сюрприз-бокс отправлен (-10 ⭐)!', 'Secret mystery box sent (-10 ⭐)!'));
       } else {
-        showToast('Пиксель-подарок отправлен!');
+        showToast(tr('Пиксель-подарок отправлен!', 'Pixel gift sent!'));
       }
       return { messages: res.messages, tgRelayDispatched: res.tgRelayDispatched };
     } catch (e) {
@@ -264,10 +368,15 @@ export function App() {
     try {
       const res = await unboxGift(giftRecordId);
       setData(res.bootstrap);
-      showToast(`Распаковано: ${res.giftName} от ${res.senderRevealed}!`);
+      showToast(
+        tr(
+          `Распаковано: ${res.giftName} от ${res.senderRevealed}!`,
+          `Unboxed: ${res.giftName} from ${res.senderRevealed}!`
+        )
+      );
       return { giftName: res.giftName, senderRevealed: res.senderRevealed };
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Не удалось распаковать подарок');
+      showToast(e instanceof Error ? e.message : tr('Не удалось распаковать подарок', 'Failed to unbox gift'));
       return null;
     }
   };
@@ -281,7 +390,7 @@ export function App() {
     try {
       const res = await rewindLastSkip();
       setData(res.bootstrap);
-      showToast('Прошлая анкета возвращена в ленту!');
+      showToast(tr('Прошлая анкета возвращена в ленту!', 'Previous card returned to your deck!'));
     } catch (e) {
       const err = e as Error & { code?: string };
       showToast(err.message);
@@ -295,10 +404,10 @@ export function App() {
     try {
       const res = await spinDailyWheel();
       setData(res.bootstrap);
-      showToast(`Выигрыш в Колесе Вайба: ${res.reward.label}!`);
+      showToast(tr(`Выигрыш в Колесе Вайба: ${res.reward.label}!`, `Vibe Wheel win: ${res.reward.label}!`));
       return res.reward;
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Крутки на сегодня закончились');
+      showToast(e instanceof Error ? e.message : tr('Крутки на сегодня закончились', 'No spins left today'));
       return null;
     }
   };
@@ -311,7 +420,7 @@ export function App() {
         setMatchedProfile(res.matchedProfile);
       }
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Ошибка обработки симпатии');
+      showToast(e instanceof Error ? e.message : tr('Ошибка обработки симпатии', 'Failed to respond'));
     }
   };
 
@@ -321,30 +430,39 @@ export function App() {
       setData(res.bootstrap);
       showToast(
         tier === 'free'
-          ? 'Переключено на базовый тариф Free'
-          : `Тариф ${tier.toUpperCase()} активирован!`
+          ? tr('Переключено на базовый тариф Free', 'Switched to Free tier')
+          : tier === 'premium'
+            ? tr('Тариф PREMIUM BLACK активирован (+50 ⭐ бонус)! ⚡', 'PREMIUM BLACK activated (+50 ⭐ bonus)! ⚡')
+            : tr(`Тариф ${tier.toUpperCase()} активирован!`, `${tier.toUpperCase()} plan activated!`)
       );
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Не удалось активировать подписку');
+      showToast(e instanceof Error ? e.message : tr('Не удалось активировать подписку', 'Activation failed'));
     }
   };
 
-  const handleBuyItem = async (
-    itemId: 'boost_24h' | 'superlikes_5' | 'unlock_likes' | 'stars_50'
-  ) => {
+  const handleBuyItem = async (itemId: OneTimeProductId) => {
     try {
       const res = await buyOneTimeItem(itemId);
       setData(res.bootstrap);
-      if (itemId === 'boost_24h') showToast('Буст на 24ч активирован! Анкета в топе.');
-      else if (itemId === 'superlikes_5') showToast('+5 Суперлайков зачислено!');
-      else if (itemId === 'stars_50') showToast('+50 Telegram Stars ⭐ зачислено на баланс!');
-      else {
-        showToast('Входящие лайки открыты!');
+      if (itemId === 'direct_pass_1') {
+        showToast(tr('+25 ⭐ зачислено — открой любой Прямой чат без мэтча! ⚡', '+25 ⭐ added — start any Direct Chat now! ⚡'));
+      } else if (itemId === 'boost_24h') {
+        showToast(tr('Буст на 24ч активирован! Анкета в топе.', '24h Top Spotlight active! Your card is #1.'));
+      } else if (itemId === 'superlikes_5') {
+        showToast(tr('+5 Суперлайков зачислено!', '+5 Superlikes added!'));
+      } else if (itemId === 'stars_50') {
+        showToast(tr('+50 Telegram Stars ⭐ зачислено на баланс!', '+50 Telegram Stars ⭐ added!'));
+      } else if (itemId === 'stars_150') {
+        showToast(tr('+180 Telegram Stars ⭐ (+20% бонус) зачислено!', '+180 Telegram Stars ⭐ (+20% bonus) added!'));
+      } else if (itemId === 'stars_500') {
+        showToast(tr('+650 VIP Stars ⭐ (+30% бонус) зачислено!', '+650 VIP Stars ⭐ (+30% bonus) added!'));
+      } else {
+        showToast(tr('Входящие лайки открыты!', 'Incoming likes unlocked!'));
         setLikesSubTab('likes');
         setTab('likes');
       }
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Ошибка покупки');
+      showToast(e instanceof Error ? e.message : tr('Ошибка покупки', 'Purchase failed'));
     }
   };
 
@@ -352,9 +470,9 @@ export function App() {
     try {
       const res = await saveProfile(patch);
       setData(res.bootstrap);
-      showToast('Анкета обновлена!');
+      showToast(tr('Анкета обновлена!', 'Profile saved!'));
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Не удалось сохранить профиль');
+      showToast(e instanceof Error ? e.message : tr('Не удалось сохранить профиль', 'Failed to save profile'));
     }
   };
 
@@ -362,9 +480,9 @@ export function App() {
     try {
       const res = await claimReferralDemo();
       setData(res.bootstrap);
-      showToast('Начислено +10 бонусных свайпов за друга!');
+      showToast(tr('Начислено +10 бонусных свайпов за друга!', '+10 bonus swipes claimed!'));
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Ошибка начисления бонуса');
+      showToast(e instanceof Error ? e.message : tr('Ошибка начисления бонуса', 'Bonus claim failed'));
     }
   };
 
@@ -385,7 +503,7 @@ export function App() {
   const handleBlindReveal = async (sessionId: string) => {
     const res = await requestBlindReveal(sessionId);
     setBlindSession(res.session);
-    showToast('Анкеты открыты обоюдно!');
+    showToast(tr('Анкеты открыты обоюдно!', 'Both profiles revealed!'));
   };
 
   const handleBlindVote = async (sessionId: string, action: 'like' | 'skip') => {
@@ -393,9 +511,9 @@ export function App() {
     setBlindSession(res.session);
     setData(res.bootstrap);
     if (res.matched) {
-      showToast('Взаимный лайк! Новый мэтч добавлен в чаты.');
+      showToast(tr('Взаимный лайк! Новый мэтч добавлен в чаты.', 'Mutual like! New match added to Chats.'));
     } else {
-      showToast('Анкета пропущена — можно найти нового собеседника.');
+      showToast(tr('Анкета пропущена — можно найти нового собеседника.', 'Profile skipped — find your next spark.'));
     }
   };
 
@@ -415,7 +533,7 @@ export function App() {
           <PixelMascot mood="happy" size={64} />
           <div className="font-display mt-3 text-2xl font-bold tracking-tight">MogVibe</div>
           <p className="mt-1 font-pixel text-xs text-[#5A557A] dark:text-[#B4AFD6]">
-            Загружаем пиксельную вселенную...
+            {tr('Загружаем пиксельную вселенную...', 'Loading the pixel universe...')}
           </p>
         </div>
       </div>
@@ -427,21 +545,27 @@ export function App() {
       <div className="pixel-bg-pattern flex min-h-screen items-center justify-center bg-[#FFF8EE] p-6 text-[#1D1A33] dark:bg-[#11101E] dark:text-[#F6F5FF]">
         <div className="pixel-card max-w-sm rounded-3xl bg-[#FFFDF8] p-6 text-center dark:bg-[#1B1930]">
           <PixelMascot mood="mystery" size={56} className="mx-auto" />
-          <h1 className="font-display mt-3 text-xl font-bold">Не удалось подключиться</h1>
+          <h1 className="font-display mt-3 text-xl font-bold">
+            {tr('Не удалось подключиться', 'Connection failed')}
+          </h1>
           <p className="mt-2 text-sm text-[#5A557A] dark:text-[#B4AFD6]">
-            {error || 'Проверь соединение и попробуй снова.'}
+            {error || tr('Проверь соединение и попробуй снова.', 'Check your connection and try again.')}
           </p>
           <button
             type="button"
             onClick={() => void loadBootstrap()}
             className="pixel-btn mt-5 h-11 rounded-xl bg-[#FF3E6C] px-6 font-pixel text-sm font-bold text-white"
           >
-            Повторить
+            {tr('Повторить', 'Retry')}
           </button>
         </div>
       </div>
     );
   }
+
+  const pendingDirectCount = data.matches.filter(
+    (m) => m.isDirectRequest && m.requestStatus === 'pending' && m.directInitiatorId !== data.me.userId
+  ).length;
 
   return (
     <div className="pixel-bg-pattern relative min-h-screen bg-[#FFF8EE] text-[#1D1A33] transition-colors dark:bg-[#11101E] dark:text-[#F6F5FF]">
@@ -465,6 +589,7 @@ export function App() {
               onOpenGames={() => setGamesModalOpen(true)}
               onOpenNumerologist={(partner) => handleOpenNumerologist(partner)}
               onSwipe={handleSwipe}
+              onDirectChat={handleDirectChat}
               onRewind={handleRewind}
               onOpenBlind={() => setTab('blind')}
               onOpenSubscriptions={() => setTab('plans')}
@@ -514,7 +639,9 @@ export function App() {
               matches={data.matches}
               receivedGifts={data.receivedGifts}
               initialSubTab={likesSubTab}
+              initialActivePartnerId={activeChatPartnerId}
               onRespondIncoming={handleRespondIncoming}
+              onRespondDirectRequest={handleRespondDirectRequest}
               onUnlockLikes={() => setTab('plans')}
               onRefreshMatches={handleRefreshMatches}
               onSendSpecialGift={handleSendSpecialGift}
@@ -531,6 +658,7 @@ export function App() {
               onQuickLike={async (targetId) => {
                 await handleSwipe(targetId, 'like');
               }}
+              onDirectChat={handleDirectChat}
               onOpenSubscriptions={() => setTab('plans')}
               onBack={() => setTab('profile')}
             />
@@ -557,7 +685,9 @@ export function App() {
               onOpenSubscriptions={() => setTab('plans')}
               onOpenRanks={() => setTab('ranks')}
               onOpenGames={() => setGamesModalOpen(true)}
-              onOpenNumerologist={() => handleOpenNumerologist(data.matches[0]?.profile ?? data.feed[0] ?? null)}
+              onOpenNumerologist={() =>
+                handleOpenNumerologist(data.matches[0]?.profile ?? data.feed[0] ?? null)
+              }
             />
           )}
         </div>
@@ -567,9 +697,14 @@ export function App() {
       <LiquidGlassDock
         activeTab={tab}
         incomingCount={
-          data.incomingLikes.length + data.receivedGifts.filter((g) => !g.isUnboxed).length
+          data.incomingLikes.length +
+          data.receivedGifts.filter((g) => !g.isUnboxed).length +
+          pendingDirectCount
         }
-        onSelect={(nextTab) => setTab(nextTab)}
+        onSelect={(nextTab) => {
+          if (nextTab === 'likes') setActiveChatPartnerId(null);
+          setTab(nextTab);
+        }}
       />
 
       {/* Modals */}
@@ -609,6 +744,7 @@ export function App() {
         wheelSpinsLeft={data.stats.wheelSpinsLeft}
         onClose={() => setGamesModalOpen(false)}
         onClaimReward={handleClaimGameReward}
+        onReviveGame={handleReviveGame}
         onApplyMoodStatus={(mood) => handleSaveProfile({ moodStatus: mood })}
         onOpenWheel={() => setWheelModalOpen(true)}
       />
@@ -627,6 +763,7 @@ export function App() {
         profile={matchedProfile}
         onClose={() => setMatchedProfile(null)}
         onGoChat={() => {
+          if (matchedProfile) setActiveChatPartnerId(matchedProfile.userId);
           setMatchedProfile(null);
           setLikesSubTab('matches');
           setTab('likes');
@@ -638,7 +775,7 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="anim-pixel-pop fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-xl border-2 border-[#11101E] bg-[#1D1A33] px-4 py-2.5 font-pixel text-xs font-bold text-white shadow-[3px_3px_0px_#11101E] dark:border-[#FFD147] dark:bg-[#1B1930] lg:bottom-24"
+          className="anim-pixel-pop fixed bottom-24 left-1/2 z-50 w-[max-content] max-w-[92vw] -translate-x-1/2 rounded-xl border-2 border-[#11101E] bg-[#1D1A33] px-4 py-2.5 text-center font-pixel text-xs font-bold text-white shadow-[3px_3px_0px_#11101E] dark:border-[#FFD147] dark:bg-[#1B1930] lg:bottom-24"
         >
           {toast}
         </div>

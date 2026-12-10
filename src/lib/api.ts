@@ -5,6 +5,7 @@ import type {
   BlindSessionState,
   BootstrapResponse,
   ChatMessage,
+  OneTimeProductId,
   Profile,
   SubscriptionTier,
   TopicKey,
@@ -90,11 +91,45 @@ export function activateSubscription(
 }
 
 export function buyOneTimeItem(
-  itemId: 'boost_24h' | 'superlikes_5' | 'unlock_likes' | 'stars_50'
+  itemId: OneTimeProductId
 ): Promise<{ purchased: string; bootstrap: ExtendedBootstrapResponse }> {
   return apiFetch('/api/buy-item', {
     method: 'POST',
     body: JSON.stringify({ itemId }),
+  });
+}
+
+export function startDirectChat(
+  targetId: number,
+  initialMessage?: string
+): Promise<{
+  match: { matchId: number; partnerId: number };
+  usedStars: number;
+  bootstrap: ExtendedBootstrapResponse;
+}> {
+  return apiFetch('/api/direct-chat', {
+    method: 'POST',
+    body: JSON.stringify({ targetId, initialMessage }),
+  });
+}
+
+export function respondDirectRequest(
+  partnerId: number,
+  action: 'accept' | 'delete'
+): Promise<{ action: 'accept' | 'delete'; bootstrap: ExtendedBootstrapResponse }> {
+  return apiFetch(`/api/matches/${partnerId}/request-action`, {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  });
+}
+
+export function reviveArcadeGame(): Promise<{
+  revived: boolean;
+  starsBalance: number;
+  bootstrap: ExtendedBootstrapResponse;
+}> {
+  return apiFetch('/api/games/revive', {
+    method: 'POST',
   });
 }
 

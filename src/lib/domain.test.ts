@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   ANON_LIKE_STARS_COST,
   CARD_FRAMES,
+  DIRECT_CHAT_STARS_COST,
+  GAME_REVIVE_STARS_COST,
   HIDDEN_GIFT_STARS_COST,
   ONE_TIME_PRODUCTS,
   PIXEL_GIFTS,
@@ -254,3 +256,20 @@ test('Pythagorean numerology engine, master numbers, teleport, and Telegram gift
   assert.ok(TELEGRAM_STAR_GIFTS.length >= 4);
   assert.ok(TELEPORT_CITIES.includes('Сочи'));
 });
+
+test('Premium direct chat without match, endless game revives, and tiered Stars packs are configured', () => {
+  assert.equal(canAccessFeature('free', 'direct_chat_no_match'), false);
+  assert.equal(canAccessFeature('lite', 'direct_chat_no_match'), false);
+  assert.equal(canAccessFeature('plus', 'direct_chat_no_match'), false);
+  assert.equal(canAccessFeature('premium', 'direct_chat_no_match'), true);
+
+  assert.equal(DIRECT_CHAT_STARS_COST, 25);
+  assert.equal(GAME_REVIVE_STARS_COST, 10);
+
+  const ids = ONE_TIME_PRODUCTS.map((p) => p.id);
+  assert.ok(ids.includes('direct_pass_1'));
+  assert.ok(ids.includes('stars_50'));
+  assert.ok(ids.includes('stars_150'));
+  assert.ok(ids.includes('stars_500'));
+});
+
