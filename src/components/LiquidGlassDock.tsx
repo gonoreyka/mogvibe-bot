@@ -85,8 +85,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                 }`}
               >
                 <span
-                  className={`relative flex items-center justify-center transition-transform ${
-                    bouncing ? 'anim-pixel-squash' : active ? '-translate-y-[1px] scale-110' : ''
+                  className={`relative flex items-center justify-center transition-transform duration-200 ${
+                    bouncing ? 'anim-pixel-squash' : active ? '-translate-y-[2px] scale-110' : ''
                   }`}
                   style={active ? { color: accent } : undefined}
                 >
@@ -97,7 +97,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                     </span>
                   )}
                 </span>
-                <span className="font-pixel text-[10px] font-bold leading-none tracking-tight whitespace-nowrap">
+                <span className="text-[10.5px] font-semibold leading-none tracking-tight whitespace-nowrap">
                   {label}
                 </span>
               </button>

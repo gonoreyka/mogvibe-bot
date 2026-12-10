@@ -54,6 +54,70 @@ TIER_LABELS = {
     "premium": "Premium Black",
 }
 
+TIER_ORDER = {
+    "free": 0,
+    "lite": 1,
+    "plus": 2,
+    "premium": 3,
+}
+
+MOOD_PRESETS = [
+    "Ищу кофе и прогулку",
+    "Вайб кино на вечер",
+    "Готов(а) к ночному чату",
+    "Просто пообщаться",
+    "Ищу серьёзный вайб",
+    "Залетаю в игры",
+]
+
+CARD_FRAMES = [
+    ("classic", "Классика", "free", "▫"),
+    ("mint", "Неон-Мята", "lite", "❇️"),
+    ("holo", "Голограмма", "plus", "🌈"),
+    ("gold", "Золото 24K", "premium", "👑"),
+]
+
+CARD_FRAMES_MAP = {fid: (label, req, emoji) for fid, label, req, emoji in CARD_FRAMES}
+
+PIXEL_GIFTS = [
+    {"id": "heart", "emoji": "❤️", "label": "Пиксель-сердце", "tier": "free", "likes_boost": 1},
+    {"id": "coffee", "emoji": "☕", "label": "Айс-латте", "tier": "free", "likes_boost": 1},
+    {"id": "rose", "emoji": "🌹", "label": "Неон-роза", "tier": "lite", "likes_boost": 2},
+    {"id": "vinyl", "emoji": "💿", "label": "Ретро-винил", "tier": "lite", "likes_boost": 2},
+    {"id": "joystick", "emoji": "🕹", "label": "Геймпад 8-bit", "tier": "plus", "likes_boost": 3},
+    {"id": "crown", "emoji": "👑", "label": "Корона вайба", "tier": "plus", "likes_boost": 4},
+    {"id": "diamond", "emoji": "💎", "label": "Пиксель-алмаз", "tier": "premium", "likes_boost": 5},
+    {"id": "dragon", "emoji": "🐉", "label": "Золотой дракон", "tier": "premium", "likes_boost": 8},
+]
+
+PIXEL_GIFTS_MAP = {g["id"]: g for g in PIXEL_GIFTS}
+
+ROOM_TOPICS = [
+    ("night_vibe", "🌙 Ночной вайб"),
+    ("cinema_games", "🎮 Кино и игры"),
+    ("romance", "💘 Романтика"),
+    ("creative", "🎨 Музыка и арт"),
+]
+
+ROOM_TOPICS_MAP = dict(ROOM_TOPICS)
+
+TRUTH_OR_DARE_CARDS = [
+    ("Правда", "Какое самое необычное свидание в твоей жизни тебе запомнилось?"),
+    ("Правда", "Что в человеке мгновенно включает у тебя симпатию за первые 5 минут?"),
+    ("Правда", "Какой трек ты включаешь, когда едешь по ночному городу?"),
+    ("Правда", "Какой самый спонтанный поступок ты совершал(а) ради эмоций?"),
+    ("Правда", "Веришь ли ты в химию по переписке без фото?"),
+    ("Действие", "Запиши голосовое на 5 секунд и опиши свой идеальный вечер!"),
+    ("Действие", "Опиши себя ровно тремя эмодзи без единого слова."),
+    ("Действие", "Сделай неожиданный комплимент собеседнику прямо сейчас."),
+    ("Действие", "Назови фильм, который идеально описывает твоё сегодняшнее настроение."),
+    ("Действие", "Придумай нам секретное кодовое слово на случай, если мы обменяемся анкетами."),
+]
+
+
+def can_use_tier(user_tier: str | None, required_tier: str) -> bool:
+    return TIER_ORDER.get(user_tier or "free", 0) >= TIER_ORDER.get(required_tier, 0)
+
 
 def esc(value: object) -> str:
     """Escapes untrusted user text for Telegram HTML parse mode."""
@@ -226,10 +290,16 @@ def format_candidate_caption(
     lines: list[str] = []
     if prefix:
         lines.append(f"<b>{esc(prefix)}</b>")
+    frame_id = _row_get(cand, "card_frame", "classic")
+    frame_meta = CARD_FRAMES_MAP.get(frame_id)
+    frame_tag = f" {frame_meta[2]}" if frame_meta and frame_id != "classic" else ""
     lines.append(
-        f"<b>{esc(cand['name'])}{v_badge}{tier_tag}, {cand['age']}</b> · {esc(cand['city'])}"
+        f"<b>{esc(cand['name'])}{v_badge}{tier_tag}{frame_tag}, {cand['age']}</b> · {esc(cand['city'])}"
     )
     lines.append(f"🏆 <b>{rank_name}</b> ({likes_cnt} ♥) · {esc(topic_label)}")
+    mood = _row_get(cand, "mood_status", "")
+    if mood:
+        lines.append(f"😎 <i>{esc(mood)}</i>")
     lines.append("────────────")
     lines.append(goal_label)
 
@@ -264,17 +334,26 @@ def format_profile_caption(user: Any, goals_map: dict[str, str]) -> str:
     likes_cnt = _row_get(user, "likes_count", 0)
     _, rank_name, _, _ = get_rank_by_likes(likes_cnt)
     tier = TIER_LABELS.get(_row_get(user, "subscription_tier", "free"), "Free")
+    mood = _row_get(user, "mood_status", "")
+    frame_id = _row_get(user, "card_frame", "classic")
+    frame_meta = CARD_FRAMES_MAP.get(frame_id, ("Классика", "free", "▫"))
 
     lines = [
         f"<b>{esc(user['name'])}{v_badge}, {user['age']}</b> · {esc(user['city'])}",
         f"🏆 Ранг: <b>{rank_name}</b> ({likes_cnt} ♥) · Тариф: <b>{tier}</b>",
         "────────────",
         f"• Статус: <b>{status}</b> · {goal_label}",
-        f"• Тематика: <b>{esc(topic_label)}</b>",
-        f"• Фильтры: <b>{min_age}–{max_age} лет</b>, {city_scope}",
-        f"• Профиль: <code>{bar}</code> <b>{pct}%</b>"
-        + (f" · 🔥 Стрик: <b>{streak} дн.</b>" if streak else ""),
+        f"• Тематика: <b>{esc(topic_label)}</b> · Рамка: <b>{frame_meta[2]} {frame_meta[0]}</b>",
     ]
+    if mood:
+        lines.append(f"• Вайб-статус: <i>{esc(mood)}</i>")
+    lines.extend(
+        [
+            f"• Фильтры: <b>{min_age}–{max_age} лет</b>, {city_scope}",
+            f"• Профиль: <code>{bar}</code> <b>{pct}%</b>"
+            + (f" · 🔥 Стрик: <b>{streak} дн.</b>" if streak else ""),
+        ]
+    )
     extra = _extra_details(user)
     if extra:
         lines.append("• " + " · ".join(extra))

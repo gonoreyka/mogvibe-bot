@@ -147,13 +147,15 @@ export const PixelGiftSprite: React.FC<{ giftId: string; className?: string }> =
 };
 
 /**
- * Animated 2D Pixel Cartoon Mascot ("Вайбик") with stepped squash-bounce & blinking eyes
+ * Animated 2D Pixel Cartoon Mascot ("Вайбик") with squash-bounce, blinking eyes, & interactive boop
  */
 export const PixelMascot: React.FC<{
   mood?: 'happy' | 'love' | 'mystery' | 'party';
   size?: number;
   className?: string;
 }> = ({ mood = 'happy', size = 48, className = '' }) => {
+  const [booped, setBooped] = React.useState(false);
+
   const bodyColor =
     mood === 'love'
       ? '#FF3E6C'
@@ -164,18 +166,37 @@ export const PixelMascot: React.FC<{
           : '#2CE8C6';
   const cheekColor = mood === 'love' ? '#FFD147' : '#FF7AA2';
 
+  const handleBoop = () => {
+    setBooped(true);
+    window.setTimeout(() => setBooped(false), 380);
+  };
+
   return (
     <div
-      className={`inline-flex items-center justify-center select-none anim-pixel-bob ${className}`}
+      onClick={handleBoop}
+      className={`relative inline-flex cursor-pointer items-center justify-center select-none ${
+        booped ? 'anim-pixel-squash' : 'anim-pixel-bob'
+      } ${className}`}
       style={{ width: size, height: size }}
       aria-hidden="true"
     >
+      {/* Orbiting tiny 2D cartoon sparkle */}
+      <svg
+        viewBox="0 0 6 6"
+        shapeRendering="crispEdges"
+        className="anim-pixel-orbit pointer-events-none absolute -right-1 -top-1 h-2.5 w-2.5 text-[#FFD147]"
+        fill="currentColor"
+      >
+        <rect x="2" y="0" width="2" height="6" />
+        <rect x="0" y="2" width="6" height="2" />
+      </svg>
+
       <svg
         viewBox="0 0 20 20"
         width={size}
         height={size}
         shapeRendering="crispEdges"
-        className="pixelated drop-shadow-[2px_2px_0px_rgba(10,8,22,0.75)]"
+        className="pixelated drop-shadow-[2px_3px_0px_rgba(10,8,22,0.75)]"
       >
         {/* Cute pixel cat/spark ears */}
         <rect x="3" y="2" width="3" height="3" fill={bodyColor} />
@@ -189,31 +210,30 @@ export const PixelMascot: React.FC<{
         <rect x="5" y="16" width="3" height="2" fill={bodyColor} />
         <rect x="12" y="16" width="3" height="2" fill={bodyColor} />
 
-        {/* Top highlight */}
-        <rect x="5" y="6" width="5" height="1" fill="#FFFFFF" fillOpacity="0.45" />
+        {/* Top specular cartoon highlight */}
+        <rect x="5" y="6" width="6" height="1" fill="#FFFFFF" fillOpacity="0.5" />
 
-        {/* Eyes */}
+        {/* Animated Eyes */}
         {mood === 'love' ? (
-          <>
+          <g className="anim-pixel-heart" style={{ transformOrigin: '10px 10px' }}>
             <rect x="5" y="9" width="3" height="2" fill="#FFF8EE" />
             <rect x="6" y="11" width="1" height="1" fill="#FFF8EE" />
             <rect x="12" y="9" width="3" height="2" fill="#FFF8EE" />
             <rect x="13" y="11" width="1" height="1" fill="#FFF8EE" />
-          </>
+          </g>
         ) : mood === 'mystery' ? (
           <>
-            {/* Pixel sunglasses/mask */}
             <rect x="4" y="8" width="12" height="3" fill="#11101E" />
             <rect x="5" y="9" width="2" height="1" fill="#2CE8C6" />
             <rect x="12" y="9" width="2" height="1" fill="#2CE8C6" />
           </>
         ) : (
-          <>
+          <g className="anim-pixel-blink">
             <rect x="6" y="9" width="2" height="3" fill="#11101E" />
             <rect x="12" y="9" width="2" height="3" fill="#11101E" />
             <rect x="6" y="9" width="1" height="1" fill="#FFFFFF" />
             <rect x="12" y="9" width="1" height="1" fill="#FFFFFF" />
-          </>
+          </g>
         )}
 
         {/* Cheeks + Smile */}

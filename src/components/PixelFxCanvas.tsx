@@ -176,12 +176,12 @@ export const PixelFxCanvas: React.FC = () => {
       if (labelText) {
         labels.push({
           x: cx,
-          y: cy - 16,
-          vy: -1.8,
+          y: cy - 18,
+          vy: -2.1,
           text: labelText,
           color: defaultLabels[evt.kind]?.color ?? '#FFD147',
           life: 0,
-          maxLife: 46,
+          maxLife: 48,
         });
       }
 
@@ -204,14 +204,13 @@ export const PixelFxCanvas: React.FC = () => {
         p.x += p.vx;
         p.y += p.vy;
         p.vy += p.gravity;
-        p.vx *= 0.985;
+        p.vx *= 0.982;
 
         const progress = p.life / p.maxLife;
-        const alpha = progress > 0.7 ? Math.max(0, 1 - (progress - 0.7) / 0.3) : 1;
+        const alpha = progress > 0.68 ? Math.max(0, 1 - (progress - 0.68) / 0.32) : 1;
 
         ctx.save();
         ctx.globalAlpha = alpha;
-        // Quantize positions to 2px grid for authentic crisp pixel-cartoon motion
         const qx = Math.round(p.x / 2) * 2;
         const qy = Math.round(p.y / 2) * 2;
 
@@ -240,19 +239,37 @@ export const PixelFxCanvas: React.FC = () => {
           continue;
         }
         l.y += l.vy;
-        l.vy *= 0.96;
+        l.vy *= 0.955;
+        const popScale = l.life < 6 ? 0.8 + (l.life / 6) * 0.3 : 1;
         const alpha = l.life > l.maxLife * 0.65 ? Math.max(0, 1 - (l.life - l.maxLife * 0.65) / (l.maxLife * 0.35)) : 1;
+
+        // Subtle pixel shockwave ring on the first 12 frames of a burst label
+        if (l.life <= 14) {
+          const radius = 14 + l.life * 6;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, 0.45 * (1 - l.life / 14));
+          ctx.strokeStyle = l.color;
+          ctx.lineWidth = 3;
+          ctx.strokeRect(
+            Math.round(l.x - radius),
+            Math.round(l.y + 18 - radius),
+            Math.round(radius * 2),
+            Math.round(radius * 2)
+          );
+          ctx.restore();
+        }
 
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.font = '700 20px "Pixelify Sans", sans-serif';
+        ctx.translate(Math.round(l.x), Math.round(l.y));
+        ctx.scale(popScale, popScale);
+        ctx.font = '800 20px "Tektur", "Rubik", sans-serif';
         ctx.textAlign = 'center';
-        const qx = Math.round(l.x);
-        const qy = Math.round(l.y);
-        ctx.fillStyle = '#11101E';
-        ctx.fillText(l.text, qx + 2, qy + 2);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#11101E';
+        ctx.strokeText(l.text, 0, 0);
         ctx.fillStyle = l.color;
-        ctx.fillText(l.text, qx, qy);
+        ctx.fillText(l.text, 0, 0);
         ctx.restore();
       }
 

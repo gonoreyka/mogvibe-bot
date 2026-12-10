@@ -102,6 +102,8 @@ MENU_TEXTS = {
     "🔥 Смотреть анкеты",
     "🎭 Анонимный чат",
     "🎭 Анонимное знакомство",
+    "🎰 Колесо Вайба",
+    "💬 Комнаты",
     "💞 Мэтчи",
     "💞 Мои мэтчи",
     "💌 Кто лайкнул",
@@ -161,6 +163,14 @@ class FilterState(StatesGroup):
     waiting_weight_range = State()
 
 
+class RoomMsgState(StatesGroup):
+    waiting_text = State()
+
+
+class MoodState(StatesGroup):
+    waiting_custom = State()
+
+
 def main_menu() -> ReplyKeyboardMarkup:
     rows: list[list[KeyboardButton]] = []
     if WEBAPP_URL.startswith("https://"):
@@ -168,9 +178,11 @@ def main_menu() -> ReplyKeyboardMarkup:
     rows.extend(
         [
             [KeyboardButton(text="🔥 Анкеты"), KeyboardButton(text="🎭 Анонимный чат")],
+            [KeyboardButton(text="🎰 Колесо Вайба"), KeyboardButton(text="💬 Комнаты")],
             [KeyboardButton(text="💞 Мэтчи"), KeyboardButton(text="💌 Кто лайкнул")],
             [KeyboardButton(text="🏆 Ранги"), KeyboardButton(text="⚡ Подписки / Stars")],
-            [KeyboardButton(text="👤 Профиль"), KeyboardButton(text="🎁 Пригласить")],
+            [KeyboardButton(text="👤 Профиль"), KeyboardButton(text="🔮 Совместимость")],
+            [KeyboardButton(text="🎁 Пригласить"), KeyboardButton(text="📊 Статистика")],
         ]
     )
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
@@ -213,14 +225,21 @@ def _profile_keyboard(user: dict | None = None) -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="⚙️ Фильтры", callback_data="filter_menu"),
         ],
         [
+            InlineKeyboardButton(text="😎 Вайб-статус", callback_data="set_mood_menu"),
+            InlineKeyboardButton(text="🖼 Рамка анкеты", callback_data="set_frame_menu"),
+        ],
+        [
             InlineKeyboardButton(text="✨ Параметры (рост/вес/привычки)", callback_data="details_menu"),
         ],
         [
+            InlineKeyboardButton(text="🎰 Колесо Вайба", callback_data="open_wheel"),
             InlineKeyboardButton(text="🏆 Ранг и топ", callback_data="ranks_inline"),
-            InlineKeyboardButton(text="🔮 Совместимость", callback_data="compat_inline"),
         ],
         [
+            InlineKeyboardButton(text="🔮 Совместимость", callback_data="compat_inline"),
             InlineKeyboardButton(text="✅ Верификация", callback_data="start_verify"),
+        ],
+        [
             InlineKeyboardButton(text="⏸ Скрыть / Показать", callback_data="toggle_active"),
         ],
     ]
@@ -351,9 +370,9 @@ async def _send_plans_menu(target_msg: Message, user_id: int) -> None:
         f"<b>⚡ Подписки MogVibe и Stars</b>\n"
         f"Твой текущий тариф: <b>{cur_tier}</b>\n"
         "────────────\n"
-        "• <b>Lite — 49 ⭐ (99 ₽/мес)</b>: 100 свайпов/день, «Кто лайкнул», точные фильтры (рост, вес, зодиак, привычки).\n"
-        "• <b>Plus — 129 ⭐ (249 ₽/мес)</b>: безлимит свайпов, 5 суперлайков, 1 буст/нед, безлимит комплиментов.\n"
-        "• <b>Premium Black — 249 ⭐ (499 ₽/мес)</b>: приоритет ×5, Невидимка, безлимит суперлайков и возвратов, 3 буста.\n\n"
+        "• <b>Lite — 49 ⭐ (99 ₽/мес)</b>: 100 свайпов/день, «Кто лайкнул», точные фильтры, <b>2 крутки Колеса/день</b>, режим «Правда или Действие», 20 сообщ./день в Комнатах, рамка «Неон-Мята», подарки Роза/Винил.\n"
+        "• <b>Plus — 129 ⭐ (249 ₽/мес)</b>: безлимит свайпов, 5 суперлайков, 1 буст/нед, <b>3 крутки Колеса/день</b>, безлимит Комнат, рамка «Голограмма», подарки Геймпад/Корона.\n"
+        "• <b>Premium Black — 249 ⭐ (499 ₽/мес)</b>: приоритет ×5, Невидимка, безлимит суперлайков и возвратов, 3 буста, <b>5 круток Колеса/день</b>, 👑 VIP-бейдж в Комнатах, рамка «Золото 24K», легендарные подарки Алмаз/Дракон.\n\n"
         "<i>Или выбери разовое усиление:</i>"
     )
     kb = InlineKeyboardMarkup(
@@ -759,6 +778,45 @@ async def cb_swipe(cb: CallbackQuery) -> None:
 # ── Incoming Likes, Ranks, Stats & Invite ────────────────────────────────────
 
 
+async def _send_incoming_likes_cards(target_msg: Message, uid: int) -> None:
+    u = db.get_user(uid)
+    likes = db.get_incoming_likes(uid)
+    if not likes:
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[[InlineKeyboardButton(text="🚀 Буст анкеты — 25 ⭐", callback_data="buy:boost")]]
+        )
+        await target_msg.answer(
+            "💌 Пока входящих лайков нет.\nВключи буст или заполни параметры профиля, чтобы набрать больше лайков!",
+            reply_markup=kb,
+        )
+        return
+
+    viewer_zodiac = (u["zodiac"] or None) if u else None
+    await target_msg.answer(f"💌 <b>Тебя лайкнули ({len(likes)}):</b> жми ❤️ чтобы сразу создать мэтч!")
+    for cand in likes[:5]:
+        prefix = "⭐ Суперлайк для тебя!" if cand["is_superlike"] else "❤️ Тебе поставили лайк"
+        caption = utils.format_candidate_caption(
+            cand,
+            GOALS,
+            prefix=prefix,
+            like_msg=cand["message"],
+            viewer_zodiac=viewer_zodiac,
+        )
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(text="❤️ Взаимно", callback_data=f"inc_like:{cand['user_id']}"),
+                    InlineKeyboardButton(text="👎 Скрыть", callback_data=f"inc_skip:{cand['user_id']}"),
+                ]
+            ]
+        )
+        if cand["photo_id"]:
+            await target_msg.answer_photo(cand["photo_id"], caption=caption, reply_markup=kb)
+        else:
+            await target_msg.answer(caption, reply_markup=kb)
+
+
+@dp.message(Command("likes"))
 @dp.message(F.text == "💌 Кто лайкнул")
 async def who_liked(message: Message) -> None:
     uid = message.from_user.id
@@ -777,12 +835,7 @@ async def who_liked(message: Message) -> None:
 
     unlocked = bool(u and (u["likes_unlocked"] or (u["subscription_tier"] in {"lite", "plus", "premium"})))
     if unlocked:
-        lines = [
-            f"• <b>{utils.esc(r['name'])}, {r['age']}</b> ({utils.esc(r['city'])})"
-            + (" ⭐" if r["is_superlike"] else "")
-            for r in likes
-        ]
-        await message.answer("💌 <b>Тебя лайкнули:</b>\n" + "\n".join(lines))
+        await _send_incoming_likes_cards(message, uid)
         return
 
     kb = InlineKeyboardMarkup(
@@ -796,6 +849,31 @@ async def who_liked(message: Message) -> None:
         "Подключи доступный тариф Lite или открой список разово за Stars:",
         reply_markup=kb,
     )
+
+
+@dp.callback_query(F.data.startswith("inc_like:"))
+async def cb_inc_like(cb: CallbackQuery) -> None:
+    from_id = int(cb.data.split(":", 1)[1])
+    uid = cb.from_user.id
+    matched = db.save_like(uid, from_id, True, source="incoming")
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass
+    await cb.answer("⚡ Взаимный мэтч!" if matched else "❤️ Лайк отправлен!")
+    if matched:
+        await _notify_match(cb.bot, cb.message, uid, from_id)
+
+
+@dp.callback_query(F.data.startswith("inc_skip:"))
+async def cb_inc_skip(cb: CallbackQuery) -> None:
+    from_id = int(cb.data.split(":", 1)[1])
+    db.save_like(cb.from_user.id, from_id, False, source="incoming")
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass
+    await cb.answer("👎 Скрыто")
 
 
 @dp.message(Command("ranks"))
@@ -1218,6 +1296,10 @@ async def cb_details_menu(cb: CallbackQuery) -> None:
                 InlineKeyboardButton(text="🚬 Курение", callback_data="set_smoke_menu"),
                 InlineKeyboardButton(text="🍷 Алкоголь", callback_data="set_drink_menu"),
             ],
+            [
+                InlineKeyboardButton(text="😎 Вайб-статус", callback_data="set_mood_menu"),
+                InlineKeyboardButton(text="🖼 Рамка анкеты", callback_data="set_frame_menu"),
+            ],
             [InlineKeyboardButton(text="💼 Работа / учёба", callback_data="set_occ_menu")],
             [InlineKeyboardButton(text="‹ Назад к профилю", callback_data="profile_back")],
         ]
@@ -1408,9 +1490,101 @@ async def cb_toggle_incognito(cb: CallbackQuery) -> None:
     await cb.answer("🕶 Режим Невидимки включён" if inc else "🕶 Режим Невидимки выключен", show_alert=True)
 
 
+# ── Mood Status & Unlockable Card Frames ─────────────────────────────────────
+
+
+@dp.callback_query(F.data == "set_mood_menu")
+async def cb_set_mood_menu(cb: CallbackQuery) -> None:
+    rows = [
+        [InlineKeyboardButton(text=preset, callback_data=f"mood_set:{idx}")]
+        for idx, preset in enumerate(utils.MOOD_PRESETS)
+    ]
+    rows.append([InlineKeyboardButton(text="✍️ Написать свой статус", callback_data="mood_custom")])
+    rows.append([InlineKeyboardButton(text="‹ К профилю", callback_data="profile_back")])
+    await _edit_or_send(
+        cb,
+        "<b>😎 Вайб-статус</b>\nВиден на твоей анкете в боте и Mini App:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await cb.answer()
+
+
+@dp.callback_query(F.data.startswith("mood_set:"))
+async def cb_mood_set(cb: CallbackQuery) -> None:
+    idx_str = cb.data.split(":", 1)[1]
+    if not idx_str.isdigit() or not (0 <= int(idx_str) < len(utils.MOOD_PRESETS)):
+        await cb.answer()
+        return
+    mood = utils.MOOD_PRESETS[int(idx_str)]
+    db.update_user_field(cb.from_user.id, "mood_status", mood)
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="‹ К профилю", callback_data="profile_back")]])
+    await _edit_or_send(cb, f"✅ Вайб-статус обновлён:\n<i>{utils.esc(mood)}</i>", reply_markup=kb)
+    await cb.answer("Статус сохранён!")
+
+
+@dp.callback_query(F.data == "mood_custom")
+async def cb_mood_custom(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(MoodState.waiting_custom)
+    await _edit_or_send(cb, "✍️ Напиши свой вайб-статус (до 60 символов, или /cancel):")
+    await cb.answer()
+
+
+@dp.message(MoodState.waiting_custom, F.text)
+async def mood_custom_input(message: Message, state: FSMContext) -> None:
+    mood = message.text.strip()[:60]
+    if not mood:
+        await message.answer("Напиши текст вайб-статуса:")
+        return
+    await state.clear()
+    db.update_user_field(message.from_user.id, "mood_status", mood)
+    await message.answer(f"✅ Вайб-статус обновлён: <i>{utils.esc(mood)}</i>")
+    await _send_profile(message, message.from_user.id)
+
+
+@dp.callback_query(F.data == "set_frame_menu")
+async def cb_set_frame_menu(cb: CallbackQuery) -> None:
+    u = db.get_user(cb.from_user.id)
+    tier = (u["subscription_tier"] or "free") if u else "free"
+    current = (u["card_frame"] or "classic") if u else "classic"
+    rows: list[list[InlineKeyboardButton]] = []
+    for fid, label, req, emoji in utils.CARD_FRAMES:
+        unlocked = utils.can_use_tier(tier, req)
+        mark = " ✅" if current == fid else ("" if unlocked else f" 🔒 ({utils.TIER_LABELS[req]})")
+        rows.append([InlineKeyboardButton(text=f"{emoji} {label}{mark}", callback_data=f"frame_set:{fid}")])
+    rows.append([InlineKeyboardButton(text="⚡ Открыть все рамки", callback_data="open_plans")])
+    rows.append([InlineKeyboardButton(text="‹ К профилю", callback_data="profile_back")])
+    await _edit_or_send(
+        cb,
+        "<b>🖼 Пиксельная рамка анкеты</b>\nВыделяет твою карточку в Mini App и ленте:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await cb.answer()
+
+
+@dp.callback_query(F.data.startswith("frame_set:"))
+async def cb_frame_set(cb: CallbackQuery) -> None:
+    fid = cb.data.split(":", 1)[1]
+    meta = utils.CARD_FRAMES_MAP.get(fid)
+    if not meta:
+        await cb.answer()
+        return
+    label, req, emoji = meta
+    u = db.get_user(cb.from_user.id)
+    tier = (u["subscription_tier"] or "free") if u else "free"
+    if not utils.can_use_tier(tier, req):
+        await cb.answer(f"Рамка «{label}» доступна с тарифа {utils.TIER_LABELS[req]}", show_alert=True)
+        await _send_plans_menu(cb.message, cb.from_user.id)
+        return
+    db.update_user_field(cb.from_user.id, "card_frame", fid)
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="‹ К профилю", callback_data="profile_back")]])
+    await _edit_or_send(cb, f"✅ Установлена рамка: <b>{emoji} {label}</b>", reply_markup=kb)
+    await cb.answer("Рамка обновлена!")
+
+
 # ── Zodiac Compatibility ─────────────────────────────────────────────────────
 
 
+@dp.message(Command("compat"))
 @dp.message(F.text == "🔮 Совместимость")
 async def zodiac_compat(message: Message) -> None:
     rows = [
@@ -1519,18 +1693,11 @@ async def on_payment(message: Message) -> None:
         db.add_superlikes(uid, 5)
         await message.answer("⭐ <b>+5 Суперлайков начислено!</b>")
     elif payload == "stars:likes":
-        likes = db.get_incoming_likes(uid)
-        if not likes:
-            await message.answer("Пока новых входящих лайков нет.")
-            return
-        lines = [
-            f"• <b>{utils.esc(r['name'])}, {r['age']}</b> ({utils.esc(r['city'])})"
-            for r in likes
-        ]
-        await message.answer("💌 <b>Тебя лайкнули:</b>\n" + "\n".join(lines))
+        db.unlock_incoming_likes(uid)
+        await _send_incoming_likes_cards(message, uid)
 
 
-# ── Matches & Match Chat ─────────────────────────────────────────────────────
+# ── Matches, Match Chat & Pixel Gifts ────────────────────────────────────────
 
 
 @dp.callback_query(F.data.startswith("chat:"))
@@ -1539,7 +1706,10 @@ async def cb_start_chat(cb: CallbackQuery) -> None:
     db.set_active_chat(cb.from_user.id, partner_id)
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="🔗 Обменяться контактами", callback_data=f"share:{partner_id}")],
+            [
+                InlineKeyboardButton(text="🎁 Пиксель-подарок", callback_data=f"gifts_menu:{partner_id}"),
+                InlineKeyboardButton(text="🔗 Контакты", callback_data=f"share:{partner_id}"),
+            ],
             [
                 InlineKeyboardButton(text="🎲 Подкинуть тему", callback_data=f"icebreaker:{partner_id}"),
                 InlineKeyboardButton(text="❌ Выйти из чата", callback_data="endchat"),
@@ -1549,10 +1719,75 @@ async def cb_start_chat(cb: CallbackQuery) -> None:
     )
     await cb.message.answer(
         "💬 <b>Анонимный чат открыт!</b>\n"
-        "Пиши текст, отправляй голосовые, стикеры или фото — бот перешлёт собеседнику.",
+        "Пиши текст, отправляй голосовые, стикеры, фото или дари пиксель-подарки (они качают ранг собеседника!).",
         reply_markup=kb,
     )
     await cb.answer()
+
+
+@dp.callback_query(F.data.startswith("gifts_menu:"))
+async def cb_gifts_menu(cb: CallbackQuery) -> None:
+    partner_id = int(cb.data.split(":", 1)[1])
+    u = db.get_user(cb.from_user.id)
+    tier = (u["subscription_tier"] or "free") if u else "free"
+    rows: list[list[InlineKeyboardButton]] = []
+    pair: list[InlineKeyboardButton] = []
+    for g in utils.PIXEL_GIFTS:
+        unlocked = utils.can_use_tier(tier, g["tier"])
+        lock = "" if unlocked else f" 🔒{utils.TIER_LABELS[g['tier']][0]}"
+        btn = InlineKeyboardButton(
+            text=f"{g['emoji']} {g['label']} (+{g['likes_boost']}♥){lock}",
+            callback_data=f"gift_send:{partner_id}:{g['id']}",
+        )
+        pair.append(btn)
+        if len(pair) == 2:
+            rows.append(pair)
+            pair = []
+    if pair:
+        rows.append(pair)
+    rows.append([InlineKeyboardButton(text="⚡ Открыть все подарки", callback_data="open_plans")])
+    await cb.message.answer(
+        "🎁 <b>Пиксель-подарки</b>\nКаждый подарок прилетает в чат и повышает ранг собеседника:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await cb.answer()
+
+
+@dp.callback_query(F.data.startswith("gift_send:"))
+async def cb_gift_send(cb: CallbackQuery) -> None:
+    parts = cb.data.split(":")
+    if len(parts) != 3 or not parts[1].isdigit():
+        await cb.answer()
+        return
+    partner_id = int(parts[1])
+    gift = utils.PIXEL_GIFTS_MAP.get(parts[2])
+    if not gift:
+        await cb.answer()
+        return
+    uid = cb.from_user.id
+    u = db.get_user(uid)
+    tier = (u["subscription_tier"] or "free") if u else "free"
+    if not utils.can_use_tier(tier, gift["tier"]):
+        await cb.answer(f"Подарок «{gift['label']}» доступен с тарифа {utils.TIER_LABELS[gift['tier']]}", show_alert=True)
+        await _send_plans_menu(cb.message, uid)
+        return
+
+    gift_title = f"{gift['emoji']} {gift['label']}"
+    db.send_match_gift(uid, partner_id, gift["id"], gift_title, gift["likes_boost"])
+    db.log_event(uid, "gift_sent", f"{gift['id']}:{partner_id}")
+    await cb.answer(f"Отправлено: {gift_title}!")
+    await cb.message.answer(f"🎁 Ты подарил(а) <b>{gift_title}</b> (+{gift['likes_boost']} ♥ к рангу собеседника)!")
+    kb_reply = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="🎁 Отправить подарок в ответ", callback_data=f"gifts_menu:{uid}")]]
+    )
+    sender_name = utils.esc(u["name"]) if u else "Собеседник"
+    await utils.safe_send_message(
+        cb.bot,
+        partner_id,
+        f"🎁 <b>{sender_name} подарил(а) тебе {gift_title}!</b>\n"
+        f"Твой ранг вырос на <b>+{gift['likes_boost']} ♥</b>.",
+        reply_markup=kb_reply,
+    )
 
 
 @dp.callback_query(F.data.startswith("share:"))
@@ -1661,12 +1896,277 @@ async def my_matches(message: Message) -> None:
     await message.answer("💞 <b>Твои мэтчи</b> (нажми, чтобы написать внутри бота):", reply_markup=kb)
 
 
-# ── Mutual Blind Chat (Анонимный чат «Искра» по темам с обменом анкетами) ────
+# ── Daily Fortune Wheel («Колесо Вайба») ─────────────────────────────────────
 
 
-async def _start_blind_flow(bot: Bot, target_msg: Message, uid: int, topic: str = "all") -> None:
+async def _send_wheel_card(target_msg: Message, uid: int) -> None:
     if not db.get_user(uid):
         await target_msg.answer("Сначала создай анкету через /start.")
+        return
+    left, max_spins = db.get_wheel_spins_status(uid)
+    lines = [
+        "<b>🎰 Колесо Вайба (Ежедневные призы)</b>",
+        "────────────",
+        f"• Доступно круток сегодня: <b>{left} из {max_spins}</b>",
+        "• Призы: 🔥 +5/+15 свайпов, ⭐ суперлайк, 🏆 +10 к рангу, ↩️ +2 возврата, 🚀 буст 24ч!",
+        "• Больше круток: Free 1 · Lite 2 · Plus 3 · Premium 5",
+    ]
+    rows: list[list[InlineKeyboardButton]] = []
+    if left > 0:
+        rows.append([InlineKeyboardButton(text=f"🎰 Крутить колесо ({left})", callback_data="wheel_spin")])
+    else:
+        rows.append([InlineKeyboardButton(text="⚡ Получить до 5 круток/день", callback_data="open_plans")])
+    rows.append([InlineKeyboardButton(text="🔥 К анкетам", callback_data="go_feed")])
+    await target_msg.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@dp.message(Command("wheel"))
+@dp.message(F.text == "🎰 Колесо Вайба")
+async def wheel_cmd(message: Message) -> None:
+    await _send_wheel_card(message, message.from_user.id)
+
+
+@dp.callback_query(F.data == "open_wheel")
+async def cb_open_wheel(cb: CallbackQuery) -> None:
+    await cb.answer()
+    await _send_wheel_card(cb.message, cb.from_user.id)
+
+
+@dp.callback_query(F.data == "wheel_spin")
+async def cb_wheel_spin(cb: CallbackQuery) -> None:
+    uid = cb.from_user.id
+    res = db.spin_daily_wheel(uid)
+    if not res:
+        await cb.answer("Крутки на сегодня закончились!", show_alert=True)
+        await _send_plans_menu(cb.message, uid)
+        return
+    reward = res["reward"]
+    left = res["spins_left"]
+    max_spins = res["spins_max"]
+    db.log_event(uid, "wheel_spun", reward["id"])
+    rows: list[list[InlineKeyboardButton]] = []
+    if left > 0:
+        rows.append([InlineKeyboardButton(text=f"🎰 Крутить ещё ({left}/{max_spins})", callback_data="wheel_spin")])
+    else:
+        rows.append([InlineKeyboardButton(text="⚡ Хочу до 5 круток/день", callback_data="open_plans")])
+    rows.append([InlineKeyboardButton(text="🔥 К анкетам", callback_data="go_feed")])
+    await _edit_or_send(
+        cb,
+        f"🎉 <b>Выпал приз: {reward['emoji']} {reward['label']}!</b>\n"
+        "────────────\n"
+        "Награда уже зачислена на твой аккаунт (синхронизирована с Mini App).\n"
+        f"Осталось круток сегодня: <b>{left}/{max_spins}</b>",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await cb.answer(f"Приз: {reward['label']}!")
+
+
+# ── Anonymous Topic Rooms (Анонимные Комнаты с масками и тайными лайками) ───
+
+
+async def _send_rooms_hub(target_msg: Message, uid: int) -> None:
+    left, limit = db.get_room_messages_status(uid)
+    quota = "Безлимит" if limit >= 9000 else f"{left}/{limit} сообщ. сегодня"
+    rows = [
+        [InlineKeyboardButton(text=label, callback_data=f"room_open:{key}")]
+        for key, label in utils.ROOM_TOPICS
+    ]
+    rows.append([InlineKeyboardButton(text="🎭 Анонимный чат 1-на-1", callback_data="blind_hub")])
+    await target_msg.answer(
+        "<b>💬 Анонимные Комнаты по темам</b>\n"
+        "────────────\n"
+        "Общайся под пиксельной маской в общем потоке. Понравилось чьё-то сообщение — жми <b>«❤️ Тайный лайк»</b> и снимайте маски!\n"
+        f"• Твой лимит: <b>{quota}</b> (Premium даёт 👑 VIP-бейдж)",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+
+
+async def _render_room_feed(target_msg: Message, uid: int, topic: str) -> None:
+    room_name = utils.ROOM_TOPICS_MAP.get(topic, "🌙 Ночной вайб")
+    msgs = db.get_anon_room_messages(topic, limit=8)
+    left, limit = db.get_room_messages_status(uid)
+    quota = "Безлимит" if limit >= 9000 else f"{left}/{limit}"
+
+    lines = [
+        f"<b>{room_name}</b> · Анонимная комната",
+        f"Осталось сообщений сегодня: <b>{quota}</b>",
+        "────────────",
+    ]
+    like_buttons: list[InlineKeyboardButton] = []
+    seen_authors: set[int] = set()
+    if not msgs:
+        lines.append("<i>Пока тихо — стань первым, кто задаст вайб этой комнате!</i>")
+    else:
+        for m in msgs:
+            vip = " 👑VIP" if m["is_vip"] else ""
+            lines.append(f"🎭 <b>{utils.esc(m['alias'])}{vip}:</b> {utils.esc(m['text'])}")
+            sid = int(m["sender_id"])
+            if sid != uid and sid not in seen_authors and len(like_buttons) < 3:
+                seen_authors.add(sid)
+                short_alias = str(m["alias"]).split("#")[0].strip()[:14]
+                like_buttons.append(
+                    InlineKeyboardButton(
+                        text=f"❤️ {short_alias}",
+                        callback_data=f"room_like:{topic}:{sid}",
+                    )
+                )
+
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(text="✍️ Написать в комнату", callback_data=f"room_write:{topic}"),
+            InlineKeyboardButton(text="🔄 Обновить", callback_data=f"room_open:{topic}"),
+        ]
+    ]
+    if like_buttons:
+        rows.append(like_buttons)
+    rows.append([InlineKeyboardButton(text="‹ Все комнаты", callback_data="rooms_menu")])
+    await target_msg.answer("\n".join(lines)[:3800], reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@dp.message(Command("rooms"))
+@dp.message(F.text == "💬 Комнаты")
+async def rooms_cmd(message: Message) -> None:
+    if not db.get_user(message.from_user.id):
+        await message.answer("Сначала создай анкету через /start.")
+        return
+    await _send_rooms_hub(message, message.from_user.id)
+
+
+@dp.callback_query(F.data == "rooms_menu")
+async def cb_rooms_menu(cb: CallbackQuery) -> None:
+    await cb.answer()
+    await _send_rooms_hub(cb.message, cb.from_user.id)
+
+
+@dp.callback_query(F.data.startswith("room_open:"))
+async def cb_room_open(cb: CallbackQuery) -> None:
+    topic = cb.data.split(":", 1)[1]
+    await cb.answer()
+    await _render_room_feed(cb.message, cb.from_user.id, topic)
+
+
+@dp.callback_query(F.data.startswith("room_write:"))
+async def cb_room_write(cb: CallbackQuery, state: FSMContext) -> None:
+    topic = cb.data.split(":", 1)[1]
+    left, limit = db.get_room_messages_status(cb.from_user.id)
+    if limit < 9000 and left <= 0:
+        await cb.answer("Лимит сообщений в комнатах исчерпан!", show_alert=True)
+        await _send_plans_menu(cb.message, cb.from_user.id)
+        return
+    await state.set_state(RoomMsgState.waiting_text)
+    await state.update_data(room_topic=topic)
+    room_name = utils.ROOM_TOPICS_MAP.get(topic, topic)
+    await cb.message.answer(f"✍️ Напиши сообщение в комнату <b>{room_name}</b> под анонимной маской (или /cancel):")
+    await cb.answer()
+
+
+@dp.message(RoomMsgState.waiting_text, F.text)
+async def room_msg_input(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    topic = data.get("room_topic", "night_vibe")
+    await state.clear()
+    txt = message.text.strip()[:280]
+    if not txt:
+        await message.answer("Пустое сообщение не отправлено.")
+        return
+    res = db.post_anon_room_message(message.from_user.id, topic, txt)
+    if not res["ok"]:
+        await message.answer("Дневной лимит сообщений в комнатах закончился. Открой Lite/Plus для расширения!")
+        await _send_plans_menu(message, message.from_user.id)
+        return
+    vip = " 👑VIP" if res["is_vip"] else ""
+    await message.answer(f"✅ Отправлено под маской <b>{utils.esc(res['alias'])}{vip}</b>!")
+    await _render_room_feed(message, message.from_user.id, topic)
+
+
+@dp.callback_query(F.data.startswith("room_like:"))
+async def cb_room_like(cb: CallbackQuery) -> None:
+    parts = cb.data.split(":")
+    if len(parts) != 3 or not parts[2].isdigit():
+        await cb.answer()
+        return
+    _, topic, target_str = parts
+    uid = cb.from_user.id
+    target_id = int(target_str)
+    if uid == target_id:
+        await cb.answer("Нельзя лайкнуть самого себя", show_alert=True)
+        return
+    matched = db.save_like(uid, target_id, True, message="Тайный лайк из Анонимной Комнаты", source="room")
+    if matched:
+        await cb.answer("⚡ Маски сняты — это мэтч!")
+        await _notify_match(cb.bot, cb.message, uid, target_id)
+    else:
+        await cb.answer("❤️ Тайный лайк отправлен!")
+        await cb.message.answer("❤️ <b>Тайный лайк отправлен!</b> Если автор ответит взаимностью — маски снимутся и откроется мэтч.")
+        kb_back = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="❤️ Снять маску (Ответить взаимностью)", callback_data=f"room_like_back:{uid}")]
+            ]
+        )
+        room_name = utils.ROOM_TOPICS_MAP.get(topic, "Анонимной комнаты")
+        await utils.safe_send_message(
+            cb.bot,
+            target_id,
+            f"💌 <b>Тебе прилетел Тайный лайк из комнаты «{room_name}»!</b>\n"
+            "Нажми кнопку ниже, чтобы снять маски и создать мэтч:",
+            reply_markup=kb_back,
+        )
+
+
+@dp.callback_query(F.data.startswith("room_like_back:"))
+async def cb_room_like_back(cb: CallbackQuery) -> None:
+    from_id = int(cb.data.split(":", 1)[1])
+    uid = cb.from_user.id
+    matched = db.save_like(uid, from_id, True, source="room")
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass
+    await cb.answer("⚡ Маски сняты!")
+    if matched:
+        await _notify_match(cb.bot, cb.message, uid, from_id)
+
+
+# ── Mutual Blind Chat (Анонимная Вселенная: Искра / Блиц / Правда или Действие) ──
+
+BLIND_MODES = {
+    "spark": ("⚡ Искра 1-на-1", "Случайный собеседник без фото и имён — если зайдёт, обмениваетесь анкетами."),
+    "blitz": ("⏱ Блиц 3 минуты", "Быстрый раунд на искру — максимум драйва и живых вопросов!"),
+    "truth_or_dare": ("🎲 Правда или Действие", "Вытягивайте интерактивные карточки «Правда» и «Действие» прямо в чате!"),
+}
+
+
+async def _send_blind_hub(target_msg: Message, uid: int) -> None:
+    u = db.get_user(uid)
+    tier = (u["subscription_tier"] or "free") if u else "free"
+    tod_lock = "" if utils.can_use_tier(tier, "lite") else " 🔒 Lite+"
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="⚡ Искра 1-на-1 (классика)", callback_data="blind_mode:spark")],
+            [InlineKeyboardButton(text="⏱ Блиц 3 минуты", callback_data="blind_mode:blitz")],
+            [InlineKeyboardButton(text=f"🎲 Правда или Действие{tod_lock}", callback_data="blind_mode:truth_or_dare")],
+            [InlineKeyboardButton(text="💬 Анонимные Комнаты по темам", callback_data="rooms_menu")],
+        ]
+    )
+    await target_msg.answer(
+        "🎭 <b>Анонимная Вселенная MogVibe</b>\n"
+        "────────────\n"
+        "Знакомься по вайбу без фото и имён. Если сообщение зашло — обмениваетесь анкетами и решаете, лайкать или нет!\n\n"
+        "Выбери режим:",
+        reply_markup=kb,
+    )
+
+
+async def _start_blind_flow(
+    bot: Bot, target_msg: Message, uid: int, topic: str = "all", mode: str = "spark"
+) -> None:
+    u = db.get_user(uid)
+    if not u:
+        await target_msg.answer("Сначала создай анкету через /start.")
+        return
+    if mode == "truth_or_dare" and not utils.can_use_tier(u["subscription_tier"], "lite"):
+        await target_msg.answer("🎲 Режим «Правда или Действие» доступен с тарифа <b>Lite</b>!")
+        await _send_plans_menu(target_msg, uid)
         return
     if db.get_active_chat(uid):
         kb = InlineKeyboardMarkup(
@@ -1675,38 +2175,44 @@ async def _start_blind_flow(bot: Bot, target_msg: Message, uid: int, topic: str 
         await target_msg.answer("У тебя уже открыт анонимный чат — пиши прямо сюда или выйди из него:", reply_markup=kb)
         return
 
-    partner_id = db.find_or_queue_blind(uid, topic=topic)
+    partner_id = db.find_or_queue_blind(uid, topic=topic, mode=mode)
     topic_label = utils.TOPICS_MAP.get(topic, "Все темы")
+    mode_label, mode_desc = BLIND_MODES.get(mode, BLIND_MODES["spark"])
     if not partner_id:
         kb = InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text="❌ Отменить поиск", callback_data="blind_cancel")]]
         )
         await target_msg.answer(
-            f"🎭 <b>Ищем случайного собеседника ({utils.esc(topic_label)})…</b>\n"
+            f"🎭 <b>Ищем собеседника…</b>\n"
+            f"• Режим: <b>{mode_label}</b> · Тема: <b>{utils.esc(topic_label)}</b>\n"
             "Как только кто-то подключится, откроется закрытый чат без фото и имён.",
             reply_markup=kb,
         )
         return
 
-    db.start_blind_session(uid, partner_id, topic=topic)
-    db.log_event(uid, "blind_started", f"{topic}:{partner_id}")
+    db.start_blind_session(uid, partner_id, topic=topic, mode=mode)
+    db.log_event(uid, "blind_started", f"{mode}:{topic}:{partner_id}")
 
     def _blind_kb(other_id: int) -> InlineKeyboardMarkup:
-        return InlineKeyboardMarkup(
-            inline_keyboard=[
-                [InlineKeyboardButton(text="🔥 Зашло! Обменяться анкетами", callback_data=f"blind_reveal:{other_id}")],
-                [
-                    InlineKeyboardButton(text="🎲 Подкинуть тему", callback_data=f"icebreaker:{other_id}"),
-                    InlineKeyboardButton(text="❌ Выйти", callback_data="endchat"),
-                ],
+        rows = [
+            [InlineKeyboardButton(text="🔥 Зашло! Обменяться анкетами", callback_data=f"blind_reveal:{other_id}")]
+        ]
+        if mode == "truth_or_dare":
+            rows.append([InlineKeyboardButton(text="🃏 Вытянуть карту (Правда/Действие)", callback_data=f"tod_card:{other_id}")])
+        rows.append(
+            [
+                InlineKeyboardButton(text="🎲 Подкинуть тему", callback_data=f"icebreaker:{other_id}"),
+                InlineKeyboardButton(text="❌ Выйти", callback_data="endchat"),
             ]
         )
+        return InlineKeyboardMarkup(inline_keyboard=rows)
 
     intro = (
-        f"🎭 <b>Собеседник найден!</b> · Тема: <b>{utils.esc(topic_label)}</b>\n"
+        f"🎭 <b>Собеседник найден!</b>\n"
+        f"• Режим: <b>{mode_label}</b> · Тема: <b>{utils.esc(topic_label)}</b>\n"
         "────────────\n"
-        "Общайтесь анонимно (текст, голос, стикеры, фото).\n"
-        "Если сообщение реально зашло — жмите «🔥 Зашло! Обменяться анкетами», а дальше решите, лайкать или нет."
+        f"{mode_desc}\n"
+        "Общайтесь анонимно (текст, голос, стикеры, фото). Если зашло — жмите «🔥 Зашло! Обменяться анкетами»."
     )
     await target_msg.answer(intro, reply_markup=_blind_kb(partner_id))
     await utils.safe_send_message(bot, partner_id, intro, reply_markup=_blind_kb(uid))
@@ -1715,27 +2221,59 @@ async def _start_blind_flow(bot: Bot, target_msg: Message, uid: int, topic: str 
 @dp.message(Command("blind"))
 @dp.message(F.text.in_({"🎭 Анонимный чат", "🎭 Анонимное знакомство"}))
 async def blind_date(message: Message) -> None:
+    await _send_blind_hub(message, message.from_user.id)
+
+
+@dp.callback_query(F.data == "blind_hub")
+async def cb_blind_hub(cb: CallbackQuery) -> None:
+    await cb.answer()
+    await _send_blind_hub(cb.message, cb.from_user.id)
+
+
+@dp.callback_query(F.data.startswith("blind_mode:"))
+async def cb_blind_mode(cb: CallbackQuery) -> None:
+    mode = cb.data.split(":", 1)[1]
+    u = db.get_user(cb.from_user.id)
+    if mode == "truth_or_dare" and not utils.can_use_tier((u["subscription_tier"] if u else "free"), "lite"):
+        await cb.answer("Режим «Правда или Действие» доступен с тарифа Lite!", show_alert=True)
+        await _send_plans_menu(cb.message, cb.from_user.id)
+        return
+    mode_label, _ = BLIND_MODES.get(mode, BLIND_MODES["spark"])
     rows = [
-        [InlineKeyboardButton(text=label, callback_data=f"blind_topic:{key}") for key, label in TOPICS[i : i + 2]]
+        [InlineKeyboardButton(text=label, callback_data=f"blind_go:{mode}:{key}") for key, label in TOPICS[i : i + 2]]
         for i in range(0, len(TOPICS), 2)
     ]
-    await message.answer(
-        "🎭 <b>Анонимный чат «Искра»</b>\nВыбери тему — подберём случайного собеседника без фото и имён:",
+    rows.append([InlineKeyboardButton(text="‹ Назад к режимам", callback_data="blind_hub")])
+    await _edit_or_send(
+        cb,
+        f"<b>{mode_label}</b>\nВыбери тематику, по которой подобрать собеседника:",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
+    await cb.answer()
+
+
+@dp.callback_query(F.data.startswith("blind_go:"))
+async def cb_blind_go(cb: CallbackQuery) -> None:
+    parts = cb.data.split(":", 2)
+    if len(parts) != 3:
+        await cb.answer()
+        return
+    _, mode, topic = parts
+    await cb.answer()
+    await _start_blind_flow(cb.bot, cb.message, cb.from_user.id, topic=topic, mode=mode)
 
 
 @dp.callback_query(F.data.startswith("blind_topic:"))
 async def cb_blind_topic(cb: CallbackQuery) -> None:
     topic = cb.data.split(":", 1)[1]
     await cb.answer()
-    await _start_blind_flow(cb.bot, cb.message, cb.from_user.id, topic=topic)
+    await _start_blind_flow(cb.bot, cb.message, cb.from_user.id, topic=topic, mode="spark")
 
 
 @dp.callback_query(F.data == "go_blind")
 async def cb_go_blind(cb: CallbackQuery) -> None:
     await cb.answer()
-    await _start_blind_flow(cb.bot, cb.message, cb.from_user.id, topic="all")
+    await _send_blind_hub(cb.message, cb.from_user.id)
 
 
 @dp.callback_query(F.data == "blind_cancel")
@@ -1743,6 +2281,17 @@ async def cb_blind_cancel(cb: CallbackQuery) -> None:
     db.leave_blind_queue(cb.from_user.id)
     await _edit_or_send(cb, "Поиск анонимного собеседника отменён.")
     await cb.answer("Поиск отменён")
+
+
+@dp.callback_query(F.data.startswith("tod_card:"))
+async def cb_tod_card(cb: CallbackQuery) -> None:
+    partner_id = int(cb.data.split(":", 1)[1])
+    kind, prompt = random.choice(utils.TRUTH_OR_DARE_CARDS)
+    emoji = "🗣" if kind == "Правда" else "🔥"
+    text = f"🃏 <b>{emoji} {kind}:</b>\n<blockquote>{utils.esc(prompt)}</blockquote>"
+    await cb.answer(f"Карта: {kind}!")
+    await cb.message.answer(text)
+    await utils.safe_send_message(cb.bot, partner_id, text)
 
 
 @dp.callback_query(F.data.startswith("blind_reveal:"))
@@ -1871,14 +2420,21 @@ async def relay_anon_chat(message: Message) -> None:
 
     is_blind = db.is_blind_session(uid, partner_id)
     if is_blind:
-        kb = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [InlineKeyboardButton(text="🔥 Зашло! Обменяться анкетами", callback_data=f"blind_reveal:{uid}")]
-            ]
-        )
+        blind_mode = db.get_blind_session_mode(uid, partner_id)
+        rows = [
+            [InlineKeyboardButton(text="🔥 Зашло! Обменяться анкетами", callback_data=f"blind_reveal:{uid}")]
+        ]
+        if blind_mode == "truth_or_dare":
+            rows.append([InlineKeyboardButton(text="🃏 Правда или Действие", callback_data=f"tod_card:{uid}")])
+        kb = InlineKeyboardMarkup(inline_keyboard=rows)
     else:
         kb = InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text="💬 Ответить", callback_data=f"chat:{uid}")]]
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(text="💬 Ответить", callback_data=f"chat:{uid}"),
+                    InlineKeyboardButton(text="🎁 Подарок", callback_data=f"gifts_menu:{uid}"),
+                ]
+            ]
         )
 
     sent = None
@@ -1932,12 +2488,17 @@ async def main() -> None:
         [
             BotCommand(command="start", description="Запуск, Mini App и меню"),
             BotCommand(command="feed", description="Смотреть анкеты"),
-            BotCommand(command="blind", description="Анонимный чат «Искра»"),
-            BotCommand(command="matches", description="Мои мэтчи"),
+            BotCommand(command="blind", description="Анонимная Вселенная (Искра / Блиц / Правда)"),
+            BotCommand(command="rooms", description="Анонимные Комнаты по темам"),
+            BotCommand(command="wheel", description="Колесо Вайба (ежедневные призы)"),
+            BotCommand(command="matches", description="Мои мэтчи и пиксель-подарки"),
+            BotCommand(command="likes", description="Кто меня лайкнул"),
             BotCommand(command="ranks", description="Ранги и топ анкет"),
             BotCommand(command="plans", description="Подписки и Telegram Stars"),
-            BotCommand(command="profile", description="Моя анкета и точные фильтры"),
+            BotCommand(command="profile", description="Анкета, статус, рамка и фильтры"),
+            BotCommand(command="compat", description="Совместимость по зодиаку"),
             BotCommand(command="invite", description="Пригласить друга (+10 свайпов)"),
+            BotCommand(command="stats", description="Моя статистика"),
             BotCommand(command="cancel", description="Отменить текущее действие"),
         ]
     )

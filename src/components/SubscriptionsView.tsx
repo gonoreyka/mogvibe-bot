@@ -59,22 +59,22 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-10 px-4 pb-28 pt-4 lg:px-8 lg:pb-24 lg:pt-6">
+    <div className="mx-auto w-full max-w-6xl space-y-8 px-4 pb-32 pt-3 lg:px-8 lg:pb-28 lg:pt-5">
       {/* Header + Billing Cycle Segmented Control */}
-      <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-xl">
-          <div className="inline-flex items-center gap-1.5 font-pixel text-xs font-bold text-[#FFD147]">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FFD147]">
             <PixelCrown className="h-4 w-4" />
             <span>Доступные тарифы · Оплата в ₽ и Telegram Stars ⭐</span>
           </div>
-          <div className="mt-2 flex items-center gap-3">
-            <PixelMascot mood="party" size={44} />
+          <div className="mt-1.5 flex items-center gap-3">
+            <PixelMascot mood="party" size={40} />
             <h1 className="font-display text-2xl font-bold leading-tight sm:text-3xl">
               Прокачай свой уровень MogVibe
             </h1>
           </div>
-          <p className="mt-2 text-sm text-[#5A557A] dark:text-[#B4AFD6]">
-            Базовый Lite за 99 ₽ закрывает главное: просмотр лайков, точные фильтры и «Правду/Действие». Plus и Premium Black открывают безлимит комнат, салют-подарки, 5 круток Колеса и Невидимку.
+          <p className="mt-1.5 text-sm text-[#5A557A] dark:text-[#B4AFD6]">
+            Lite за 99 ₽ открывает главное: кто лайкнул, точные фильтры и «Правду/Действие». Plus и Premium Black снимают все лимиты и добавляют салют-подарки, 5 круток Колеса и Невидимку.
           </p>
         </div>
 
@@ -97,7 +97,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
                 playPixelSfx('tap');
                 setCycle(item.id);
               }}
-              className={`min-h-[40px] rounded-xl px-3.5 font-pixel text-xs font-bold transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] rounded-xl px-3.5 text-xs font-bold transition-colors whitespace-nowrap ${
                 cycle === item.id
                   ? 'bg-[#FF3E6C] text-white shadow-[2px_2px_0px_#11101E]'
                   : 'text-[#5A557A] hover:text-[#1D1A33] dark:text-[#B4AFD6] dark:hover:text-white'
@@ -110,7 +110,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
       </div>
 
       {/* 4 Subscription Plans Grid */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         {SUBSCRIPTION_PLANS.map((plan) => {
           const pricing = getPlanPrice(plan, cycle);
           const isActive = currentTier === plan.id;
@@ -129,7 +129,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
             <article
               key={plan.id}
               data-testid={`plan-card-${plan.id}`}
-              className={`flex flex-col justify-between rounded-3xl p-6 transition-transform hover:-translate-y-0.5 ${cardClass}`}
+              className={`flex flex-col justify-between rounded-3xl p-5 transition-transform duration-200 hover:-translate-y-1 ${cardClass}`}
             >
               <div>
                 <div className="flex items-center justify-between font-pixel text-xs font-bold">

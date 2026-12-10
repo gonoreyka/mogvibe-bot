@@ -126,12 +126,62 @@ class TestMogVibeCore(unittest.TestCase):
 
     def test_captions_escape_html(self) -> None:
         self._create_user(55, name="<b>Иван</b>", bio="A < B & C > D")
+        db.update_user_field(55, "mood_status", "Ищу <кофе> & кино")
+        db.update_user_field(55, "card_frame", "holo")
         u = db.get_user(55)
         goals = {"any": "🎲 Без разницы"}
         caption = utils.format_profile_caption(u, goals)
         self.assertIn("&lt;b&gt;Иван&lt;/b&gt;", caption)
         self.assertIn("A &lt; B &amp; C &gt; D", caption)
+        self.assertIn("Ищу &lt;кофе&gt; &amp; кино", caption)
+        self.assertIn("Голограмма", caption)
         self.assertIn("Ранг:", caption)
+
+    def test_wheel_rooms_gifts_and_blind_modes(self) -> None:
+        self._create_user(100, name="Кира")
+        self._create_user(200, name="Артём")
+
+        # Free user gets 1 daily spin
+        left, limit = db.get_wheel_spins_status(100)
+        self.assertEqual((left, limit), (1, 1))
+        res1 = db.spin_daily_wheel(100)
+        self.assertIsNotNone(res1)
+        self.assertEqual(res1["spins_left"], 0)
+        self.assertIsNone(db.spin_daily_wheel(100))
+
+        # Upgrading to Lite grants 2 spins/day (1 remaining after 1 used)
+        db.activate_subscription(100, "lite", days=30)
+        left_lite, max_lite = db.get_wheel_spins_status(100)
+        self.assertEqual((left_lite, max_lite), (1, 2))
+
+        # Free user in Anonymous Room gets 5 messages/day
+        for i in range(5):
+            r = db.post_anon_room_message(200, "night_vibe", f"Привет #{i}")
+            self.assertTrue(r["ok"])
+            self.assertFalse(r["is_vip"])
+        blocked = db.post_anon_room_message(200, "night_vibe", "Шестое сообщение")
+        self.assertFalse(blocked["ok"])
+
+        # Premium user gets VIP flag and unlimited room messages
+        db.activate_subscription(100, "premium", days=30)
+        vip_post = db.post_anon_room_message(100, "night_vibe", "Всем ночного вайба!")
+        self.assertTrue(vip_post["ok"])
+        self.assertTrue(vip_post["is_vip"])
+        msgs = db.get_anon_room_messages("night_vibe", limit=10)
+        self.assertEqual(len(msgs), 6)
+
+        # Match pixel gift records message and boosts partner likes_count
+        before_likes = db.get_user(200)["likes_count"] or 0
+        db.send_match_gift(100, 200, "dragon", "🐉 Золотой дракон", 8)
+        after_likes = db.get_user(200)["likes_count"] or 0
+        self.assertEqual(after_likes, before_likes + 8)
+
+        # Blind mode Truth or Dare persistence & tier checks
+        db.start_blind_session(100, 200, topic="romance", mode="truth_or_dare")
+        self.assertEqual(db.get_blind_session_mode(100, 200), "truth_or_dare")
+        self.assertFalse(utils.can_use_tier("free", "lite"))
+        self.assertTrue(utils.can_use_tier("plus", "lite"))
+        self.assertTrue(utils.can_use_tier("premium", "premium"))
 
 
 if __name__ == "__main__":

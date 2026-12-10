@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import random
 import sqlite3
+import uuid
 from pathlib import Path
 
 DB_PATH = Path(os.getenv("DB_PATH", "mogvibe.db"))
@@ -112,6 +114,27 @@ def init_db() -> None:
                 data TEXT DEFAULT '{}',
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id TEXT PRIMARY KEY,
+                room_key TEXT NOT NULL,
+                sender_id INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                is_system INTEGER DEFAULT 0,
+                gift_id TEXT DEFAULT '',
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS anon_room_messages (
+                id TEXT PRIMARY KEY,
+                topic TEXT NOT NULL,
+                sender_id INTEGER NOT NULL,
+                alias TEXT NOT NULL,
+                mask_hue TEXT NOT NULL DEFAULT '#2CE8C6',
+                text TEXT NOT NULL,
+                is_vip INTEGER DEFAULT 0,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
             """
         )
         for col_sql in (
@@ -155,10 +178,19 @@ def init_db() -> None:
             "ALTER TABLE users ADD COLUMN filter_smoking TEXT DEFAULT ''",
             "ALTER TABLE users ADD COLUMN filter_drinking TEXT DEFAULT ''",
             "ALTER TABLE users ADD COLUMN filter_verified_only INTEGER DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN mood_status TEXT DEFAULT 'Ищу кофе и прогулку'",
+            "ALTER TABLE users ADD COLUMN card_frame TEXT DEFAULT 'classic'",
+            "ALTER TABLE users ADD COLUMN wheel_spins_today INTEGER DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN wheel_spin_date TEXT DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN room_msgs_today INTEGER DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN room_msg_date TEXT DEFAULT ''",
             "ALTER TABLE likes ADD COLUMN is_superlike INTEGER DEFAULT 0",
             "ALTER TABLE matches ADD COLUMN source TEXT DEFAULT 'swipe'",
             "ALTER TABLE blind_queue ADD COLUMN topic TEXT DEFAULT 'all'",
+            "ALTER TABLE blind_queue ADD COLUMN mode TEXT DEFAULT 'spark'",
             "ALTER TABLE blind_sessions ADD COLUMN topic TEXT DEFAULT 'all'",
+            "ALTER TABLE blind_sessions ADD COLUMN mode TEXT DEFAULT 'spark'",
+            "ALTER TABLE chat_messages ADD COLUMN gift_id TEXT DEFAULT ''",
         ):
             try:
                 conn.execute(col_sql)
@@ -171,6 +203,8 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_likes_to ON likes(to_id, is_like);
             CREATE INDEX IF NOT EXISTS idx_likes_from_date ON likes(from_id, created_at);
             CREATE INDEX IF NOT EXISTS idx_events_name ON events(event_name, created_at);
+            CREATE INDEX IF NOT EXISTS idx_anon_room_topic ON anon_room_messages(topic, created_at);
+            CREATE INDEX IF NOT EXISTS idx_chat_messages_room ON chat_messages(room_key, created_at);
             """
         )
 
@@ -413,6 +447,11 @@ def toggle_incognito(user_id: int) -> bool:
         return bool(next_val)
 
 
+def unlock_incoming_likes(user_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE users SET likes_unlocked = 1 WHERE user_id = ?", (user_id,))
+
+
 def set_active_chat(user_id: int, partner_id: int | None) -> None:
     with _connect() as conn:
         if partner_id is None:
@@ -523,14 +562,19 @@ def count_today_swipes(user_id: int) -> int:
         return row["c"] if row else 0
 
 
-def find_or_queue_blind(user_id: int, topic: str = "all") -> int | None:
-    """Pairs user_id with someone in blind_queue (preferring matching topic), or queues user_id."""
+def find_or_queue_blind(user_id: int, topic: str = "all", mode: str = "spark") -> int | None:
+    """Pairs user_id with someone in blind_queue (preferring matching mode/topic), or queues user_id."""
     with _connect() as conn:
         other = None
         if topic != "all":
             other = conn.execute(
-                "SELECT user_id FROM blind_queue WHERE user_id != ? AND (topic = ? OR topic = 'all') ORDER BY created_at ASC LIMIT 1",
-                (user_id, topic),
+                "SELECT user_id FROM blind_queue WHERE user_id != ? AND COALESCE(mode, 'spark') = ? AND (topic = ? OR topic = 'all') ORDER BY created_at ASC LIMIT 1",
+                (user_id, mode, topic),
+            ).fetchone()
+        if not other:
+            other = conn.execute(
+                "SELECT user_id FROM blind_queue WHERE user_id != ? AND COALESCE(mode, 'spark') = ? ORDER BY created_at ASC LIMIT 1",
+                (user_id, mode),
             ).fetchone()
         if not other:
             other = conn.execute(
@@ -542,8 +586,8 @@ def find_or_queue_blind(user_id: int, topic: str = "all") -> int | None:
             conn.execute("DELETE FROM blind_queue WHERE user_id IN (?, ?)", (user_id, partner_id))
             return partner_id
         conn.execute(
-            "INSERT INTO blind_queue (user_id, topic) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET topic=excluded.topic",
-            (user_id, topic),
+            "INSERT INTO blind_queue (user_id, topic, mode) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET topic=excluded.topic, mode=excluded.mode",
+            (user_id, topic, mode),
         )
         return None
 
@@ -554,21 +598,22 @@ def leave_blind_queue(user_id: int) -> bool:
         return cur.rowcount > 0
 
 
-def start_blind_session(u_a: int, u_b: int, topic: str = "all") -> None:
+def start_blind_session(u_a: int, u_b: int, topic: str = "all", mode: str = "spark") -> None:
     u1, u2 = sorted((u_a, u_b))
     with _connect() as conn:
         conn.execute(
             """
-            INSERT INTO blind_sessions (user1_id, user2_id, user1_reveal, user2_reveal, revealed, topic)
-            VALUES (?, ?, 0, 0, 0, ?)
+            INSERT INTO blind_sessions (user1_id, user2_id, user1_reveal, user2_reveal, revealed, topic, mode)
+            VALUES (?, ?, 0, 0, 0, ?, ?)
             ON CONFLICT(user1_id, user2_id) DO UPDATE SET
                 user1_reveal = 0,
                 user2_reveal = 0,
                 revealed = 0,
                 topic = excluded.topic,
+                mode = excluded.mode,
                 created_at = CURRENT_TIMESTAMP
             """,
-            (u1, u2, topic),
+            (u1, u2, topic, mode),
         )
         conn.execute(
             "INSERT INTO active_chats (user_id, partner_id) VALUES (?, ?) "
@@ -590,6 +635,16 @@ def is_blind_session(u_a: int, u_b: int) -> bool:
             (u1, u2),
         ).fetchone()
         return row is not None
+
+
+def get_blind_session_mode(u_a: int, u_b: int) -> str:
+    u1, u2 = sorted((u_a, u_b))
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT mode FROM blind_sessions WHERE user1_id = ? AND user2_id = ? AND revealed = 0",
+            (u1, u2),
+        ).fetchone()
+        return (row["mode"] or "spark") if row else "spark"
 
 
 def request_blind_reveal(user_id: int, partner_id: int) -> str:
@@ -807,7 +862,17 @@ def update_filters(
             )
 
 
-_ALLOWED_USER_FIELDS = {"bio", "city", "photo_id", "goal", "look_for", "name", "topic"}
+_ALLOWED_USER_FIELDS = {
+    "bio",
+    "city",
+    "photo_id",
+    "goal",
+    "look_for",
+    "name",
+    "topic",
+    "mood_status",
+    "card_frame",
+}
 
 
 def update_user_field(user_id: int, field: str, value: str) -> None:
@@ -883,3 +948,212 @@ def get_user_stats(user_id: int) -> dict:
             "referrals": referrals,
             "tier": tier,
         }
+
+
+# ── Daily Fortune Wheel («Колесо Вайба») ─────────────────────────────────────
+
+WHEEL_REWARDS = [
+    {"id": "swipes_5", "label": "+5 свайпов", "emoji": "🔥", "kind": "swipes", "amount": 5},
+    {"id": "super_1", "label": "+1 суперлайк", "emoji": "⭐", "kind": "superlikes", "amount": 1},
+    {"id": "likes_10", "label": "+10 к рангу ♥", "emoji": "🏆", "kind": "likes", "amount": 10},
+    {"id": "rewind_2", "label": "+2 возврата", "emoji": "↩️", "kind": "rewinds", "amount": 2},
+    {"id": "swipes_15", "label": "+15 свайпов", "emoji": "⚡", "kind": "swipes", "amount": 15},
+    {"id": "boost_1", "label": "Буст анкеты 24ч", "emoji": "🚀", "kind": "boost", "amount": 1},
+]
+
+
+def _wheel_limit_for_tier(tier: str) -> int:
+    if tier == "premium":
+        return 5
+    if tier == "plus":
+        return 3
+    if tier == "lite":
+        return 2
+    return 1
+
+
+def get_wheel_spins_status(user_id: int) -> tuple[int, int]:
+    """Returns (spins_left, spins_max) resetting daily."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT subscription_tier, wheel_spins_today, wheel_spin_date, date('now') AS today FROM users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        if not row:
+            return 0, 1
+        tier = row["subscription_tier"] or "free"
+        max_spins = _wheel_limit_for_tier(tier)
+        used = (row["wheel_spins_today"] or 0) if (row["wheel_spin_date"] or "") == row["today"] else 0
+        return max(0, max_spins - used), max_spins
+
+
+def spin_daily_wheel(user_id: int) -> dict | None:
+    """Spins the daily wheel if spins remain; applies reward and returns result dict."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT subscription_tier, wheel_spins_today, wheel_spin_date, date('now') AS today FROM users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        if not row:
+            return None
+        tier = row["subscription_tier"] or "free"
+        max_spins = _wheel_limit_for_tier(tier)
+        today = row["today"]
+        used = (row["wheel_spins_today"] or 0) if (row["wheel_spin_date"] or "") == today else 0
+        if used >= max_spins:
+            return None
+
+        reward = random.choice(WHEEL_REWARDS)
+        new_used = used + 1
+        kind = reward["kind"]
+        amt = int(reward["amount"])
+
+        if kind == "swipes":
+            conn.execute(
+                "UPDATE users SET bonus_swipes = COALESCE(bonus_swipes, 0) + ?, wheel_spins_today = ?, wheel_spin_date = ? WHERE user_id = ?",
+                (amt, new_used, today, user_id),
+            )
+        elif kind == "superlikes":
+            conn.execute(
+                "UPDATE users SET superlikes_left = COALESCE(superlikes_left, 0) + ?, wheel_spins_today = ?, wheel_spin_date = ? WHERE user_id = ?",
+                (amt, new_used, today, user_id),
+            )
+        elif kind == "likes":
+            conn.execute(
+                "UPDATE users SET likes_count = COALESCE(likes_count, 0) + ?, wheel_spins_today = ?, wheel_spin_date = ? WHERE user_id = ?",
+                (amt, new_used, today, user_id),
+            )
+        elif kind == "rewinds":
+            conn.execute(
+                "UPDATE users SET rewinds_left = COALESCE(rewinds_left, 0) + ?, wheel_spins_today = ?, wheel_spin_date = ? WHERE user_id = ?",
+                (amt, new_used, today, user_id),
+            )
+        elif kind == "boost":
+            conn.execute(
+                "UPDATE users SET boost_until = datetime('now', '+24 hours'), boosts_left = COALESCE(boosts_left, 0) + ?, wheel_spins_today = ?, wheel_spin_date = ? WHERE user_id = ?",
+                (amt, new_used, today, user_id),
+            )
+        return {
+            "reward": reward,
+            "spins_left": max(0, max_spins - new_used),
+            "spins_max": max_spins,
+        }
+
+
+# ── Anonymous Topic Rooms ────────────────────────────────────────────────────
+
+_MASK_ADJS = ["Неоновый", "Пиксельный", "Лунный", "Космический", "Бархатный", "Звёздный", "Ретро", "Мятный"]
+_MASK_NOUNS = ["Лис", "Кот", "Панда", "Дракон", "Ёжик", "Волк", "Совёнок", "Феникс"]
+_MASK_HUES = ["#2CE8C6", "#FF4D8D", "#FFD13B", "#9D6BFF", "#47D6FF"]
+
+
+def _room_limit_for_tier(tier: str) -> int:
+    if tier in {"plus", "premium"}:
+        return 9999
+    if tier == "lite":
+        return 20
+    return 5
+
+
+def _build_mask_alias(user_id: int, topic: str) -> tuple[str, str]:
+    seed = abs(hash(f"{user_id}:{topic}"))
+    adj = _MASK_ADJS[seed % len(_MASK_ADJS)]
+    noun = _MASK_NOUNS[(seed // 7) % len(_MASK_NOUNS)]
+    num = (user_id % 89) + 10
+    hue = _MASK_HUES[(seed // 13) % len(_MASK_HUES)]
+    return f"{adj} {noun} #{num}", hue
+
+
+def get_room_messages_status(user_id: int) -> tuple[int, int]:
+    """Returns (messages_left, messages_max) resetting daily."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT subscription_tier, room_msgs_today, room_msg_date, date('now') AS today FROM users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        if not row:
+            return 0, 5
+        tier = row["subscription_tier"] or "free"
+        limit = _room_limit_for_tier(tier)
+        used = (row["room_msgs_today"] or 0) if (row["room_msg_date"] or "") == row["today"] else 0
+        if limit >= 9000:
+            return 9999, 9999
+        return max(0, limit - used), limit
+
+
+def get_anon_room_messages(topic: str, limit: int = 10) -> list[sqlite3.Row]:
+    with _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, topic, sender_id, alias, mask_hue, text, is_vip, created_at
+            FROM anon_room_messages
+            WHERE topic = ?
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT ?
+            """,
+            (topic, limit),
+        ).fetchall()
+        return list(reversed(rows))
+
+
+def post_anon_room_message(user_id: int, topic: str, text: str) -> dict:
+    clean_text = text.strip()[:280]
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT subscription_tier, room_msgs_today, room_msg_date, date('now') AS today FROM users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        if not row:
+            return {"ok": False, "left": 0, "limit": 5}
+        tier = row["subscription_tier"] or "free"
+        limit = _room_limit_for_tier(tier)
+        today = row["today"]
+        used = (row["room_msgs_today"] or 0) if (row["room_msg_date"] or "") == today else 0
+        if limit < 9000 and used >= limit:
+            return {"ok": False, "left": 0, "limit": limit}
+
+        alias, hue = _build_mask_alias(user_id, topic)
+        is_vip = 1 if tier == "premium" else 0
+        msg_id = f"rm_{uuid.uuid4().hex[:12]}"
+        conn.execute(
+            """
+            INSERT INTO anon_room_messages (id, topic, sender_id, alias, mask_hue, text, is_vip)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (msg_id, topic, user_id, alias, hue, clean_text, is_vip),
+        )
+        new_used = used + 1
+        conn.execute(
+            "UPDATE users SET room_msgs_today = ?, room_msg_date = ? WHERE user_id = ?",
+            (new_used, today, user_id),
+        )
+        left = 9999 if limit >= 9000 else max(0, limit - new_used)
+        return {"ok": True, "id": msg_id, "alias": alias, "is_vip": bool(is_vip), "left": left, "limit": limit}
+
+
+# ── Match Pixel Gifts ────────────────────────────────────────────────────────
+
+
+def send_match_gift(
+    from_id: int,
+    partner_id: int,
+    gift_id: str,
+    gift_label: str,
+    likes_boost: int,
+) -> None:
+    u1, u2 = sorted((from_id, partner_id))
+    room_key = f"match:{u1}:{u2}"
+    msg_id = f"gift_{uuid.uuid4().hex[:12]}"
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO chat_messages (id, room_key, sender_id, text, is_system, gift_id)
+            VALUES (?, ?, ?, ?, 0, ?)
+            """,
+            (msg_id, room_key, from_id, f"Подарил(а) {gift_label}", gift_id),
+        )
+        conn.execute(
+            "UPDATE users SET likes_count = COALESCE(likes_count, 0) + ? WHERE user_id = ?",
+            (max(1, int(likes_boost)), partner_id),
+        )
+

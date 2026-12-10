@@ -364,7 +364,7 @@ export function App() {
                     playPixelSfx('tap');
                     setTab(item.id);
                   }}
-                  className={`relative py-1 font-pixel text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
+                  className={`relative py-1 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'text-[#FF3E6C]'
                       : 'text-[#5A557A] hover:text-[#1D1A33] dark:text-[#B4AFD6] dark:hover:text-white'
@@ -372,7 +372,7 @@ export function App() {
                 >
                   {item.label}
                   {active && (
-                    <span className="absolute inset-x-0 -bottom-[17px] h-[3px] bg-[#FF3E6C]" />
+                    <span className="absolute inset-x-0 -bottom-[17px] h-[3px] rounded-full bg-[#FF3E6C]" />
                   )}
                 </button>
               );
@@ -387,7 +387,7 @@ export function App() {
                 playPixelSfx('tap');
                 setTab('profile');
               }}
-              className={`pixel-btn inline-flex h-8 items-center gap-1.5 rounded-xl px-3 font-pixel text-xs font-bold whitespace-nowrap shrink-0 lg:h-9 lg:px-4 ${
+              className={`pixel-btn inline-flex h-8 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap shrink-0 lg:h-9 lg:px-4 ${
                 tab === 'profile'
                   ? 'bg-[#FF3E6C] text-white'
                   : 'bg-[#1D1A33] text-white dark:bg-[#FFD147] dark:text-[#11101E]'

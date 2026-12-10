@@ -209,7 +209,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 playPixelSfx('tap');
                 onSelectTopic(t.id);
               }}
-              className={`min-h-[38px] shrink-0 rounded-xl border-2 px-3 font-pixel text-xs font-bold transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] shrink-0 rounded-xl border-2 px-3.5 text-xs font-semibold transition-all whitespace-nowrap ${
                 activeTopic === t.id
                   ? 'border-[#1D1A33] bg-[#FF3E6C] text-white shadow-[2px_2px_0px_#11101E] dark:border-white/30'
                   : 'border-black/10 bg-white text-[#4E496E] dark:border-[#352F5E] dark:bg-[#1B1930] dark:text-[#C5C0E6]'
@@ -376,7 +376,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 {nextCard && (
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 scale-[0.95] translate-y-3 overflow-hidden rounded-2xl border-2 border-[#352F5E] opacity-50"
+                    style={{
+                      transform: `scale(${0.94 + Math.min(0.05, Math.abs(dragX) / 1400)}) translateY(${Math.max(0, 12 - Math.abs(dragX) * 0.08)}px)`,
+                      transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                    className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl border-2 border-[#352F5E] opacity-55"
                   >
                     <ProfileMedia profile={nextCard} className="h-full w-full" />
                   </div>
@@ -396,9 +400,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     opacity: exitDir ? 0 : 1,
                     transition: dragging
                       ? 'none'
-                      : 'transform 190ms steps(5), opacity 180ms ease-out',
+                      : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out',
                   }}
-                  className={`anim-pixel-pop relative h-full w-full cursor-grab overflow-hidden rounded-2xl bg-[#1B1930] active:cursor-grabbing ${
+                  className={`anim-card-enter relative h-full w-full cursor-grab overflow-hidden rounded-2xl bg-[#1B1930] active:cursor-grabbing ${
                     FRAME_CLASS[current.cardFrame] || 'pixel-frame-classic'
                   }`}
                 >
@@ -407,16 +411,22 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   {/* Comic Cartoon Decision Stamps */}
                   {dragX > 36 && (
                     <div
-                      className="pointer-events-none absolute left-5 top-6 rounded-xl border-2 border-[#11101E] bg-[#2CE8C6] px-3.5 py-1 font-pixel text-base font-bold text-[#11101E] shadow-[3px_3px_0px_#11101E]"
-                      style={{ opacity: Math.min(1, dragX / 100) }}
+                      className="pointer-events-none absolute left-5 top-14 rounded-xl border-2 border-[#11101E] bg-[#2CE8C6] px-3.5 py-1 font-display text-base font-extrabold text-[#11101E] shadow-[3px_3px_0px_#11101E]"
+                      style={{
+                        opacity: Math.min(1, dragX / 90),
+                        transform: `rotate(-8deg) scale(${Math.min(1.12, 0.85 + dragX / 300)})`,
+                      }}
                     >
                       ЛАЙК ♥
                     </div>
                   )}
                   {dragX < -36 && (
                     <div
-                      className="pointer-events-none absolute right-5 top-6 rounded-xl border-2 border-[#11101E] bg-[#FF3E6C] px-3.5 py-1 font-pixel text-base font-bold text-white shadow-[3px_3px_0px_#11101E]"
-                      style={{ opacity: Math.min(1, Math.abs(dragX) / 100) }}
+                      className="pointer-events-none absolute right-5 top-14 rounded-xl border-2 border-[#11101E] bg-[#FF3E6C] px-3.5 py-1 font-display text-base font-extrabold text-white shadow-[3px_3px_0px_#11101E]"
+                      style={{
+                        opacity: Math.min(1, Math.abs(dragX) / 90),
+                        transform: `rotate(8deg) scale(${Math.min(1.12, 0.85 + Math.abs(dragX) / 300)})`,
+                      }}
                     >
                       СКИП ×
                     </div>
@@ -425,18 +435,18 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   {/* Measured contrast scrim */}
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[56%] bg-gradient-to-t from-[#0C0B17]/95 via-[#0C0B17]/60 to-transparent" />
 
-                  {/* Top unboxed status strip */}
-                  <div className="absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-[#0C0B17]/75 to-transparent px-4 pb-8 pt-3.5 text-xs text-white">
-                    <div className="flex items-center gap-1.5 font-pixel font-bold">
-                      <PixelCrown className="h-4 w-4" />
+                  {/* Top frosted contrast badges (always crisp even over bright sunlit pixel art) */}
+                  <div className="absolute inset-x-0 top-0 flex items-center justify-between px-3.5 pt-3.5 text-xs text-white">
+                    <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#11101E]/72 px-2.5 py-1 font-semibold backdrop-blur-md">
+                      <PixelCrown className="h-3.5 w-3.5 text-[#FFD147]" />
                       <span style={{ color: candidateRank?.accent }}>{candidateRank?.name}</span>
-                      <span aria-hidden="true" className="text-white/45">
+                      <span aria-hidden="true" className="text-white/40">
                         ·
                       </span>
-                      <span className="font-mono-num text-white/85">{current.likesCount}</span>
+                      <span className="font-mono-num text-white/90">{current.likesCount}</span>
                     </div>
                     {compat && (
-                      <div className="font-pixel text-xs font-bold text-[#FFD147]">
+                      <div className="rounded-xl border border-[#FFD147]/35 bg-[#11101E]/75 px-2.5 py-1 font-mono-num text-xs font-bold text-[#FFD147] backdrop-blur-md">
                         Вайб {compat.score}%
                       </div>
                     )}
@@ -566,9 +576,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   disabled={busy}
                   aria-label="Вернуть прошлую анкету"
                   title="Вернуть (Rewind)"
-                  className="pixel-btn flex h-12 w-12 items-center justify-center rounded-xl bg-white text-[#5A557A] dark:bg-[#1B1930] dark:text-[#C5C0E6]"
+                  className="pixel-btn group flex h-12 w-12 items-center justify-center rounded-xl bg-white text-[#5A557A] dark:bg-[#1B1930] dark:text-[#C5C0E6]"
                 >
-                  <RotateCcw className="h-5 w-5" />
+                  <RotateCcw className="h-5 w-5 transition-transform duration-200 group-hover:-rotate-45" />
                 </button>
 
                 <button
@@ -577,9 +587,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   disabled={busy}
                   aria-label="Пропустить анкету"
                   title="Пропустить (←)"
-                  className="pixel-btn flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-[#1D1A33] hover:bg-[#FFF0F3] dark:bg-[#23203D] dark:text-white"
+                  className="pixel-btn group flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-[#1D1A33] hover:bg-[#FFF0F3] dark:bg-[#23203D] dark:text-white"
                 >
-                  <X className="h-6 w-6" />
+                  <X className="h-6 w-6 transition-transform duration-200 group-hover:scale-110" />
                 </button>
 
                 <button
@@ -591,9 +601,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   disabled={busy}
                   aria-label="Отправить лайк с сообщением"
                   title="Лайк с сообщением"
-                  className="pixel-btn flex h-12 w-12 items-center justify-center rounded-xl bg-[#FFD147] text-[#1D1A33]"
+                  className="pixel-btn group flex h-12 w-12 items-center justify-center rounded-xl bg-[#FFD147] text-[#1D1A33]"
                 >
-                  <MessageCircleHeart className="h-5 w-5" />
+                  <MessageCircleHeart className="h-5 w-5 transition-transform duration-200 group-hover:scale-110" />
                 </button>
 
                 <button
@@ -602,9 +612,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   disabled={busy}
                   aria-label="Поставить суперлайк"
                   title="Суперлайк (↑)"
-                  className="pixel-btn relative flex h-12 w-12 items-center justify-center rounded-xl bg-[#38BDF8] text-[#11101E]"
+                  className="pixel-btn group relative flex h-12 w-12 items-center justify-center rounded-xl bg-[#38BDF8] text-[#11101E]"
                 >
-                  <PixelStar className="h-5 w-5" />
+                  <PixelStar className="h-5 w-5 transition-transform duration-200 group-hover:rotate-12 group-hover:scale-115" />
                   <span className="font-mono-num absolute -right-1.5 -top-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-md border-2 border-[#11101E] bg-[#FFD147] px-1 text-[10px] font-bold text-[#11101E]">
                     {me.subscriptionTier === 'premium' ? '∞' : me.superlikesLeft}
                   </span>
@@ -616,9 +626,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   disabled={busy}
                   aria-label="Поставить лайк"
                   title="Лайк (→)"
-                  className="pixel-btn flex h-14 w-16 items-center justify-center rounded-2xl bg-[#FF3E6C] text-white"
+                  className="pixel-btn group flex h-14 w-16 items-center justify-center rounded-2xl bg-[#FF3E6C] text-white"
                 >
-                  <PixelHeart className="anim-pixel-heart h-7 w-7" />
+                  <PixelHeart className="anim-pixel-heart h-7 w-7 transition-transform duration-200 group-hover:scale-110" />
                 </button>
               </div>
             </div>
