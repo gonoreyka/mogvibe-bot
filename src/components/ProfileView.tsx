@@ -84,7 +84,6 @@ interface ProfileViewProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onSaveProfile: (patch: Partial<Profile>) => Promise<void>;
-  onClaimReferral: () => Promise<void>;
   onOpenSubscriptions: () => void;
   onOpenRanks: () => void;
   onOpenGames: () => void;
@@ -111,7 +110,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   theme,
   onToggleTheme,
   onSaveProfile,
-  onClaimReferral,
   onOpenSubscriptions,
   onOpenRanks,
   onOpenGames,
@@ -173,7 +171,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const canIncognito = canAccessFeature(me.subscriptionTier, 'incognito');
   const activeFrameClass = FRAME_CLASS[me.cardFrame] || 'pixel-frame-classic';
 
-  const referralLink = `https://t.me/MogVibeBot?start=ref_${me.userId}`;
+  const referralLink = `https://t.me/MogVibe_bot?start=ref_${me.userId}`;
 
   const handleToggleSfx = () => {
     const next = !sfxOn;
@@ -648,16 +646,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   {copiedRef ? <Check className="h-4 w-4 text-[#2CE8C6]" /> : <Copy className="h-4 w-4" />}
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  playPixelSfx('coin');
-                  void onClaimReferral();
-                }}
-                className="pixel-btn h-10 w-full rounded-xl bg-[#2CE8C6] font-pixel text-xs font-bold text-[#11101E]"
-              >
-                {tr('Забрать бонус +10 свайпов', 'Claim +10 Bonus Swipes')}
-              </button>
             </div>
           </div>
         </div>

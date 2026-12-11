@@ -17,7 +17,6 @@ import {
   WHEEL_REWARDS,
   canAccessFeature,
   canUseTierItem,
-  generateBlindReply,
   getDailyRoomMessagesLimit,
   getDailyWheelSpinsLimit,
   getEffectiveDailySwipeLimit,
@@ -312,593 +311,7 @@ function initDatabase(): void {
   }
 }
 
-interface SeedProfileRow {
-  userId: number;
-  username: string;
-  name: string;
-  age: number;
-  gender: Gender;
-  lookFor: LookFor;
-  goal: GoalKey;
-  topic: Exclude<TopicKey, 'all'>;
-  city: string;
-  distanceKm: number;
-  bio: string;
-  photos: string[];
-  accentHue: string;
-  zodiac: string;
-  heightCm: number;
-  weightKg: number;
-  bodyType: string;
-  smoking: SmokingHabit;
-  drinking: DrinkingHabit;
-  occupation: string;
-  interests: string[];
-  isVerified: boolean;
-  isOnline: boolean;
-  likesCount: number;
-  subscriptionTier: SubscriptionTier;
-}
-
-const SEED_PROFILES: SeedProfileRow[] = [
-  {
-    userId: 1001,
-    username: 'alina_twilight',
-    name: 'Алина',
-    age: 24,
-    gender: 'f',
-    lookFor: 'all',
-    goal: 'love',
-    topic: 'night_vibe',
-    city: 'Москва',
-    distanceKm: 2,
-    bio: 'Арт-директор, обожаю веранды на крышах, джаз на виниле и спонтанные ночные поездки за вкусным раменом.',
-    photos: ['/src/assets/images/pixel_alina_romance_1796817762123.jpg'],
-    accentHue: '#FF3E6C',
-    zodiac: 'Скорпион',
-    heightCm: 169,
-    weightKg: 54,
-    bodyType: 'Стройное',
-    smoking: 'Не курю',
-    drinking: 'По праздникам',
-    occupation: 'Арт-директор в дизайн-студии',
-    interests: ['Джаз', 'Ночной город', 'Авторское кино', 'Кофе'],
-    isVerified: true,
-    isOnline: true,
-    likesCount: 412,
-    subscriptionTier: 'premium',
-  },
-  {
-    userId: 1002,
-    username: 'sofia_atelier',
-    name: 'София',
-    age: 22,
-    gender: 'f',
-    lookFor: 'all',
-    goal: 'love',
-    topic: 'creative',
-    city: 'Москва',
-    distanceKm: 5,
-    bio: 'Пишу маслом, собираю керамику ручной работы и варю лучший фильтр-кофе на районе. Ищу того, с кем тепло молчать.',
-    photos: ['/src/assets/images/pixel_sofia_gamer_1796817824747.jpg'],
-    accentHue: '#A78BFA',
-    zodiac: 'Рыбы',
-    heightCm: 165,
-    weightKg: 52,
-    bodyType: 'Стройное',
-    smoking: 'Не курю',
-    drinking: 'Не пью',
-    occupation: 'Художница и иллюстратор',
-    interests: ['Живопись', 'Спешелти кофе', 'Выставки', 'Винил'],
-    isVerified: true,
-    isOnline: true,
-    likesCount: 238,
-    subscriptionTier: 'plus',
-  },
-  {
-    userId: 1003,
-    username: 'maxim_arch',
-    name: 'Максим',
-    age: 27,
-    gender: 'm',
-    lookFor: 'all',
-    goal: 'love',
-    topic: 'tech',
-    city: 'Москва',
-    distanceKm: 4,
-    bio: 'Строю AI-продукт, по выходным гуляю по старому центру с плёночной камерой. Ценю чувство юмора и лёгкость.',
-    photos: ['/src/assets/images/pixel_maxim_city_1796817837404.jpg'],
-    accentHue: '#2CE8C6',
-    zodiac: 'Весы',
-    heightCm: 184,
-    weightKg: 79,
-    bodyType: 'Спортивное',
-    smoking: 'Не курю',
-    drinking: 'По праздникам',
-    occupation: 'Основатель IT-стартапа',
-    interests: ['Стартапы', 'Плёночное фото', 'Архитектура', 'Теннис'],
-    isVerified: true,
-    isOnline: true,
-    likesCount: 318,
-    subscriptionTier: 'plus',
-  },
-  {
-    userId: 1004,
-    username: 'kira_vinyl',
-    name: 'Кира',
-    age: 25,
-    gender: 'f',
-    lookFor: 'all',
-    goal: 'any',
-    topic: 'cinema_games',
-    city: 'Санкт-Петербург',
-    distanceKm: 8,
-    bio: 'Коллекционирую винил 70-х, знаю наизусть фильмы А24 и обыграю тебя в Mario Kart. Если зайдёт переписка — зови на кофе.',
-    photos: ['/src/assets/images/pixel_kira_music_1796817792241.jpg'],
-    accentHue: '#FF3E6C',
-    zodiac: 'Водолей',
-    heightCm: 168,
-    weightKg: 56,
-    bodyType: 'Обычное',
-    smoking: 'Иногда',
-    drinking: 'Иногда',
-    occupation: 'Музыкальный редактор',
-    interests: ['Винил', 'Кино A24', 'Инди-игры', 'Концерты'],
-    isVerified: true,
-    isOnline: false,
-    likesCount: 742,
-    subscriptionTier: 'premium',
-  },
-  {
-    userId: 1005,
-    username: 'artem_run',
-    name: 'Артём',
-    age: 26,
-    gender: 'm',
-    lookFor: 'all',
-    goal: 'love',
-    topic: 'sport',
-    city: 'Москва',
-    distanceKm: 3,
-    bio: 'Готовлюсь к полумарафону, обожаю утренние набережные, горы и вкусные завтраки. Заряжаю спокойной энергией.',
-    photos: ['/src/assets/images/pixel_artem_sport_1796817764852.jpg'],
-    accentHue: '#2CE8C6',
-    zodiac: 'Овен',
-    heightCm: 186,
-    weightKg: 82,
-    bodyType: 'Атлетичное',
-    smoking: 'Не курю',
-    drinking: 'Не пью',
-    occupation: 'Продакт-менеджер',
-    interests: ['Бег', 'Трейлраннинг', 'Завтраки', 'Серфинг'],
-    isVerified: true,
-    isOnline: true,
-    likesCount: 164,
-    subscriptionTier: 'lite',
-  },
-  {
-    userId: 1006,
-    username: 'dmitry_peaks',
-    name: 'Дмитрий',
-    age: 29,
-    gender: 'm',
-    lookFor: 'all',
-    goal: 'love',
-    topic: 'travel',
-    city: 'Сочи',
-    distanceKm: 12,
-    bio: 'Побывал в 34 странах, но до сих пор влюбляюсь в закаты в горах. Ищу напарницу для красивой жизни и общих маршрутов.',
-    photos: ['/src/assets/images/pixel_dmitry_travel_1796817818407.jpg'],
-    accentHue: '#FFD147',
-    zodiac: 'Стрелец',
-    heightCm: 182,
-    weightKg: 78,
-    bodyType: 'Спортивное',
-    smoking: 'Не курю',
-    drinking: 'По праздникам',
-    occupation: 'Тревел-фотограф и продюсер',
-    interests: ['Горы', 'Путешествия', 'Кемпинг', 'Виноделие'],
-    isVerified: true,
-    isOnline: true,
-    likesCount: 1580,
-    subscriptionTier: 'premium',
-  },
-  {
-    userId: 1007,
-    username: 'valeria_glow',
-    name: 'Валерия',
-    age: 23,
-    gender: 'f',
-    lookFor: 'all',
-    goal: 'tonight',
-    topic: 'romance',
-    city: 'Москва',
-    distanceKm: 6,
-    bio: 'Учусь в магистратуре по психологии, обожаю вечерние прогулки по Патрикам, балет и честные разговоры без масок.',
-    photos: [],
-    accentHue: '#F43F5E',
-    zodiac: 'Лев',
-    heightCm: 173,
-    weightKg: 58,
-    bodyType: 'Стройное',
-    smoking: 'Вейп',
-    drinking: 'Иногда',
-    occupation: 'Психолог-консультант',
-    interests: ['Психология', 'Театр', 'Свидания', 'Парфюмерия'],
-    isVerified: true,
-    isOnline: true,
-    likesCount: 92,
-    subscriptionTier: 'lite',
-  },
-  {
-    userId: 1008,
-    username: 'polina_frame',
-    name: 'Полина',
-    age: 26,
-    gender: 'f',
-    lookFor: 'all',
-    goal: 'friends',
-    topic: 'tech',
-    city: 'Казань',
-    distanceKm: 9,
-    bio: 'Фронтенд-инженер днём, диджей по пятницам. Люблю минимализм, электронную музыку и людей с горящими глазами.',
-    photos: [],
-    accentHue: '#38BDF8',
-    zodiac: 'Близнецы',
-    heightCm: 167,
-    weightKg: 54,
-    bodyType: 'Стройное',
-    smoking: 'Не курю',
-    drinking: 'По праздникам',
-    occupation: 'Senior Frontend Developer',
-    interests: ['Электроника', 'Дизайн', 'Хакатоны', 'Матча'],
-    isVerified: false,
-    isOnline: true,
-    likesCount: 64,
-    subscriptionTier: 'free',
-  },
-  {
-    userId: 1009,
-    username: 'nikita_noir',
-    name: 'Никита',
-    age: 28,
-    gender: 'm',
-    lookFor: 'all',
-    goal: 'tonight',
-    topic: 'night_vibe',
-    city: 'Санкт-Петербург',
-    distanceKm: 7,
-    bio: 'Знаю все секретные коктейльные бары Питера и лучшие точки для рассвета на крышах. Пиши, если не спится.',
-    photos: [],
-    accentHue: '#E5B869',
-    zodiac: 'Козерог',
-    heightCm: 180,
-    weightKg: 75,
-    bodyType: 'Обычное',
-    smoking: 'Курю',
-    drinking: 'Иногда',
-    occupation: 'Бренд-менеджер',
-    interests: ['Коктейли', 'Ночной Питер', 'Джаз', 'Авто'],
-    isVerified: true,
-    isOnline: false,
-    likesCount: 118,
-    subscriptionTier: 'plus',
-  },
-  {
-    userId: 1010,
-    username: 'daria_peak',
-    name: 'Дарья',
-    age: 25,
-    gender: 'f',
-    lookFor: 'all',
-    goal: 'love',
-    topic: 'sport',
-    city: 'Москва',
-    distanceKm: 4,
-    bio: 'Тренер по пилатесу и нутрициолог. Верю, что лучшие отношения начинаются с дружбы, смеха и вкусного завтрака.',
-    photos: [],
-    accentHue: '#10B981',
-    zodiac: 'Телец',
-    heightCm: 171,
-    weightKg: 57,
-    bodyType: 'Спортивное',
-    smoking: 'Не курю',
-    drinking: 'Не пью',
-    occupation: 'Тренер по пилатесу',
-    interests: ['Пилатес', 'ЗОЖ', 'Собаки', 'Путешествия'],
-    isVerified: true,
-    isOnline: true,
-    likesCount: 289,
-    subscriptionTier: 'plus',
-  },
-];
-
-function seedDatabaseIfNeeded(): void {
-  const meExists = db.prepare('SELECT 1 FROM users WHERE user_id = 1').get();
-  if (!meExists) {
-    db.prepare(
-      `INSERT INTO users (
-        user_id, username, name, age, gender, look_for, goal, city, bio, photo_id,
-        zodiac, height, body_type, habits, occupation, is_verified, is_active,
-        height_cm, weight_kg, smoking, drinking, topic, interests_json, photos_json,
-        accent_hue, distance_km, is_online, likes_count, subscription_tier,
-        streak_days, bonus_swipes, referral_count, superlikes_left, boosts_left, rewinds_left,
-        min_age, max_age, city_only, filter_topic, filter_min_height, filter_max_height,
-        filter_min_weight, filter_max_weight
-      ) VALUES (
-        1, 'alex_mogvibe', 'Алекс', 25, 'm', 'all', 'love', 'Москва',
-        'Ценю живые эмоции, хорошие кофейни, вечернее кино и искренность с первой минуты.',
-        '/src/assets/images/pixel_maxim_city_1796817837404.jpg',
-        'Лев', '180 см', 'Спортивное', 'Не курю · По праздникам', 'Дизайнер продуктов',
-        1, 1, 180, 76, 'Не курю', 'По праздникам', 'romance',
-        ?, ?, '#FF3E6C', 0, 1, 42, 'free', 4, 10, 1, 2, 0, 1,
-        18, 40, 0, 'all', 145, 215, 40, 130
-      )`
-    ).run(
-      JSON.stringify(['Кофе', 'Кино', 'Путешествия', 'Дизайн']),
-      JSON.stringify(['/src/assets/images/pixel_maxim_city_1796817837404.jpg'])
-    );
-  }
-
-  for (const p of SEED_PROFILES) {
-    const goalSafe: GoalKey =
-      p.goal === 'love' || p.goal === 'tonight' || p.goal === 'friends' || p.goal === 'any'
-        ? p.goal
-        : 'love';
-    const frameByTier: CardFrameId =
-      p.subscriptionTier === 'premium'
-        ? 'gold'
-        : p.subscriptionTier === 'plus'
-          ? 'holo'
-          : p.subscriptionTier === 'lite'
-            ? 'mint'
-            : 'classic';
-    db.prepare(
-      `INSERT OR IGNORE INTO users (
-        user_id, username, name, age, gender, look_for, goal, city, bio, photo_id,
-        zodiac, height, body_type, habits, occupation, is_verified, is_active,
-        height_cm, weight_kg, smoking, drinking, topic, interests_json, photos_json,
-        accent_hue, distance_km, is_online, likes_count, subscription_tier, card_frame
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      p.userId,
-      p.username,
-      p.name,
-      p.age,
-      p.gender,
-      p.lookFor,
-      goalSafe,
-      p.city,
-      p.bio,
-      p.photos[0] || '',
-      p.zodiac,
-      `${p.heightCm} см`,
-      p.bodyType,
-      `${p.smoking} · ${p.drinking}`,
-      p.occupation,
-      p.isVerified ? 1 : 0,
-      p.heightCm,
-      p.weightKg,
-      p.smoking,
-      p.drinking,
-      p.topic,
-      JSON.stringify(p.interests),
-      JSON.stringify(p.photos),
-      p.accentHue,
-      p.distanceKm,
-      p.isOnline ? 1 : 0,
-      p.likesCount,
-      p.subscriptionTier,
-      frameByTier
-    );
-  }
-
-  // Ensure existing seeded users also pick up the new 2D pixel portraits smoothly
-  const photoUpdates: [number, string][] = [
-    [1, '/src/assets/images/pixel_maxim_city_1796817837404.jpg'],
-    [1001, '/src/assets/images/pixel_alina_romance_1796817762123.jpg'],
-    [1002, '/src/assets/images/pixel_sofia_gamer_1796817824747.jpg'],
-    [1003, '/src/assets/images/pixel_maxim_city_1796817837404.jpg'],
-    [1004, '/src/assets/images/pixel_kira_music_1796817792241.jpg'],
-    [1005, '/src/assets/images/pixel_artem_sport_1796817764852.jpg'],
-    [1006, '/src/assets/images/pixel_dmitry_travel_1796817818407.jpg'],
-  ];
-  for (const [uid, photo] of photoUpdates) {
-    db.prepare('UPDATE users SET photo_id = ?, photos_json = ? WHERE user_id = ?').run(
-      photo,
-      JSON.stringify([photo]),
-      uid
-    );
-  }
-
-  // Seed 3 incoming likes to user 1 so "Кто лайкнул" has immediate value
-  const existingLikes = db
-    .prepare('SELECT COUNT(*) AS c FROM likes WHERE to_id = 1 AND is_like = 1')
-    .get() as { c: number };
-  if (existingLikes.c === 0) {
-    db.prepare(
-      'INSERT OR IGNORE INTO likes (from_id, to_id, is_like, message, is_superlike) VALUES (?, 1, 1, ?, ?)'
-    ).run(1002, 'Очень тёплая анкета! Любишь фильтр-кофе?', 1);
-    db.prepare(
-      'INSERT OR IGNORE INTO likes (from_id, to_id, is_like, message, is_superlike) VALUES (?, 1, 1, ?, ?)'
-    ).run(1004, 'Классный вкус, совпали бы по плейлисту!', 0);
-    db.prepare(
-      'INSERT OR IGNORE INTO likes (from_id, to_id, is_like, message, is_superlike, is_anonymous) VALUES (?, 1, 1, ?, ?, ?)'
-    ).run(1007, 'Тайная симпатия за 10 ⭐ — угадай, кто я!', 0, 1);
-  }
-
-  // Seed 1 initial match
-  const existingMatches = db
-    .prepare('SELECT COUNT(*) AS c FROM matches WHERE user1_id = 1 OR user2_id = 1')
-    .get() as { c: number };
-  if (existingMatches.c === 0) {
-    db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (1, 1010, 1)').run();
-    db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (1010, 1, 1)').run();
-    db.prepare(
-      "INSERT OR IGNORE INTO matches (user1_id, user2_id, source, is_direct_request, request_status) VALUES (1, 1010, 'swipe', 0, 'accepted')"
-    ).run();
-    db.prepare(
-      'INSERT OR IGNORE INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)'
-    ).run('seed_msg_1', 'match:1:1010', 1010, 'Привет! Классный вайб в анкете — как проходит твоя неделя?');
-
-    // Seed 1 incoming Premium Direct Chat Request (no mutual like yet — user decides Accept or Delete!)
-    db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (1005, 1, 1)').run();
-    db.prepare(
-      "INSERT OR IGNORE INTO matches (user1_id, user2_id, source, is_direct_request, direct_initiator_id, request_status) VALUES (1, 1005, 'direct', 1, 1005, 'pending')"
-    ).run();
-    db.prepare(
-      'INSERT OR IGNORE INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)'
-    ).run(
-      'seed_direct_msg_1',
-      'match:1:1005',
-      1005,
-      '⚡ Прямой чат Premium: Привет! Увидел твою анкету в топе и решил написать сразу без ожидания мэтча. Пойдём на кофе? ☕'
-    );
-  }
-
-  // Seed lively Anonymous Group Rooms
-  const roomCount = (db.prepare('SELECT COUNT(*) AS c FROM anon_room_messages').get() as { c: number }).c;
-  if (roomCount === 0) {
-    const seedRooms: [string, string, number, string, string, string, number][] = [
-      ['rm_nv_1', 'night_vibe', 1001, 'Лунный Пиксель #42', '#FF3E6C', 'Кто не спит? Запускаем плейлист для ночной прогулки по центру!', 1],
-      ['rm_nv_2', 'night_vibe', 1009, 'Неон Коктейль #17', '#FFD147', 'Только вышел с крыши — воздух нереальный. Жду компанию на рамен!', 0],
-      ['rm_cg_1', 'cinema_games', 1004, 'Ретро Картридж #88', '#A78BFA', 'Спор века: Celeste или Stardew Valley для идеального вечера вдвоём?', 1],
-      ['rm_cg_2', 'cinema_games', 1003, 'Аркадный Кот #09', '#2CE8C6', 'Я за кооп в It Takes Two и пиццу — проверено, сближает сильнее свидания!', 0],
-      ['rm_ro_1', 'romance', 1002, 'Тёплый Эспрессо #31', '#FF7AA2', 'Самое уютное свидание — вдвоём выбирать пластинки и пить фильтр под дождём.', 0],
-      ['rm_ro_2', 'romance', 1007, 'Звёздный Лев #55', '#FFD147', 'Поддерживаю! Если кто-то тоже любит долгие прогулки без телефона — кидайте тайный лайк!', 0],
-      ['rm_cr_1', 'creative', 1004, 'Синтвейв #77', '#38BDF8', 'Пишу новый бит на синтезаторе — делитесь треками, которые сегодня в ушах!', 1],
-    ];
-    for (const [id, topic, senderId, alias, maskHue, text, isVip] of seedRooms) {
-      db.prepare(
-        'INSERT OR IGNORE INTO anon_room_messages (id, topic, sender_id, alias, mask_hue, text, is_vip) VALUES (?, ?, ?, ?, ?, ?, ?)'
-      ).run(id, topic, senderId, alias, maskHue, text, isVip);
-    }
-  }
-
-  // Seed Community Posts feed
-  const postsCount = (db.prepare('SELECT COUNT(*) AS c FROM posts').get() as { c: number }).c;
-  if (postsCount === 0) {
-    const seedPosts: [string, number, string, string, string, number, number][] = [
-      [
-        'post_seed_1',
-        1001,
-        'romance',
-        'Нашла секретную кофейню на крыше с закатом как в 16-битном аниме! Кто пойдёт на фильтр и прогулку в пятницу? Жду лайк или анонимку',
-        'sunset',
-        24,
-        5,
-      ],
-      [
-        'post_seed_2',
-        1002,
-        'cinema_games',
-        'Ищу тиммейта в кооп на выходные: Stardew Valley, It Takes Two или настолки под неоновую лампу. Обещаю не воровать лут!',
-        'arcade',
-        19,
-        3,
-      ],
-      [
-        'post_seed_3',
-        1004,
-        'creative',
-        'Собрала новый синтвейв-плейлист для ночного города. Ставь сердечко, если хочешь обменяться любимыми треками в чате!',
-        'neon',
-        31,
-        7,
-      ],
-      [
-        'post_seed_4',
-        1005,
-        'sport',
-        'Утренняя пробежка вдоль набережной + двойной эспрессо = лучший старт дня. Кто в следующий раз составит компанию?',
-        'mint',
-        14,
-        2,
-      ],
-      [
-        'post_seed_5',
-        1006,
-        'travel',
-        'Беру билеты на спонтанный уикенд к морю! Пишите ваши любимые места, куда хочется улететь прямо сейчас.',
-        'gold',
-        22,
-        4,
-      ],
-      [
-        'post_seed_6',
-        1003,
-        'night_vibe',
-        'Ночной рамен в 23:00 и разговоры обо всём на свете — лучший формат первого знакомства. Согласны?',
-        'sunset',
-        17,
-        3,
-      ],
-    ];
-    for (const [id, uid, topic, text, theme, likesCnt, anonCnt] of seedPosts) {
-      db.prepare(
-        'INSERT OR IGNORE INTO posts (id, user_id, topic, text, mood_theme, likes_count, anon_likes_count) VALUES (?, ?, ?, ?, ?, ?, ?)'
-      ).run(id, uid, topic, text, theme, likesCnt, anonCnt);
-    }
-  }
-
-  // Seed diverse realistic birth dates for Pythagorean Numerology readings
-  const birthMap: [number, string][] = [
-    [1, '2000-02-07'],
-    [1001, '2001-11-08'],
-    [1002, '1999-04-22'],
-    [1003, '2002-07-15'],
-    [1004, '1998-09-03'],
-    [1005, '2000-05-19'],
-    [1006, '1997-12-11'],
-    [1007, '2001-03-27'],
-    [1008, '1999-08-09'],
-    [1009, '2003-01-14'],
-    [1010, '1996-10-29'],
-    [1011, '2000-06-18'],
-    [1012, '1998-02-25'],
-  ];
-  for (const [uid, bdate] of birthMap) {
-    db.prepare(
-      "UPDATE users SET birth_date = ? WHERE user_id = ? AND (birth_date IS NULL OR birth_date = '' OR birth_date = '2000-08-14')"
-    ).run(bdate, uid);
-  }
-
-  // Seed competitive Arcade Game Leaderboard entries
-  const scoresCount = Number(
-    (db.prepare('SELECT COUNT(*) AS c FROM game_scores').get() as { c: number }).c
-  );
-  if (scoresCount === 0) {
-    const seedScores: [number, string, number, number, string][] = [
-      [1001, 'coop_duel', 240, 14, 'Кирилл'],
-      [1006, 'coop_duel', 215, 11, 'Алина'],
-      [1002, 'heart_catcher', 190, 9, ''],
-      [1005, 'coop_duel', 180, 8, 'Соня'],
-      [1003, 'heart_catcher', 165, 7, ''],
-      [1004, 'vibe_memory', 150, 6, ''],
-      [1007, 'coop_duel', 135, 5, 'Максим'],
-      [1, 'heart_catcher', 95, 2, ''],
-    ];
-    for (const [uid, gid, sc, wins, partner] of seedScores) {
-      db.prepare(
-        'INSERT OR IGNORE INTO game_scores (user_id, game_id, best_score, wins_count, partner_name) VALUES (?, ?, ?, ?, ?)'
-      ).run(uid, gid, sc, wins, partner);
-    }
-  }
-
-  // Seed one exciting Mystery Hidden Gift waiting to be unboxed!
-  const giftsCount = Number(
-    (db.prepare('SELECT COUNT(*) AS c FROM gifts WHERE to_user_id = 1').get() as { c: number }).c
-  );
-  if (giftsCount === 0) {
-    db.prepare(
-      `INSERT OR IGNORE INTO gifts (id, from_user_id, to_user_id, gift_id, gift_name, is_hidden, is_tg_relay, is_unboxed, stars_cost, note)
-       VALUES ('gift_seed_mystery_1', 1001, 1, 'tg_rose', 'Роза Telegram Stars', 1, 1, 0, 25, 'У нас нереальный вайб — угадай, от кого этот сюрприз! ✨')`
-    ).run();
-  }
-}
-
 initDatabase();
-seedDatabaseIfNeeded();
 
 function safeJsonArray(raw: unknown): string[] {
   if (typeof raw !== 'string' || !raw) return [];
@@ -1000,7 +413,7 @@ function verifyTelegramInitData(initData: string): { id: number; first_name?: st
   return null;
 }
 
-function resolveUserId(req: Request): number {
+function resolveUserId(req: Request): number | null {
   const initData = req.header('x-telegram-init-data') || '';
   const tgUser = verifyTelegramInitData(initData);
   if (tgUser) {
@@ -1008,12 +421,31 @@ function resolveUserId(req: Request): number {
     if (!exists) {
       db.prepare(
         `INSERT INTO users (user_id, username, name, age, gender, look_for, goal, city, bio, photo_id, likes_count, subscription_tier)
-         VALUES (?, ?, ?, 24, 'm', 'all', 'love', 'Москва', 'Новый участник MogVibe', '', 5, 'free')`
+         VALUES (?, ?, ?, 24, 'm', 'all', 'love', 'Москва', '', '', 0, 'free')`
       ).run(tgUser.id, tgUser.username || `tg_${tgUser.id}`, tgUser.first_name || 'Участник');
     }
     return tgUser.id;
   }
-  return 1;
+  if (!BOT_TOKEN && process.env.NODE_ENV !== 'production') {
+    const exists = db.prepare('SELECT 1 FROM users WHERE user_id = ?').get(1);
+    if (!exists) {
+      db.prepare(
+        `INSERT INTO users (user_id, username, name, age, gender, look_for, goal, city, bio, photo_id, likes_count, subscription_tier)
+         VALUES (1, 'dev_user', 'Dev', 24, 'm', 'all', 'love', 'Москва', '', '', 0, 'free')`
+      ).run();
+    }
+    return 1;
+  }
+  return null;
+}
+
+function requireUserId(req: Request, res: Response): number | null {
+  const userId = resolveUserId(req);
+  if (userId === null) {
+    res.status(401).json({ error: 'Требуется авторизация Telegram', code: 'UNAUTHORIZED' });
+    return null;
+  }
+  return userId;
 }
 
 function getProfileById(userId: number): Profile | null {
@@ -1322,12 +754,14 @@ async function startServer() {
   });
 
   app.get('/api/bootstrap', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     res.json(buildBootstrap(userId));
   });
 
   app.post('/api/swipe', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const { targetId, action, message } = req.body as {
       targetId?: number;
       action?: 'like' | 'skip' | 'superlike' | 'anon_like';
@@ -1404,18 +838,11 @@ async function startServer() {
     if (isLike) {
       db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?').run(targetId);
 
-      // Check if target already liked me, OR organic match on superlike / featured online profile
       const mutual = db
         .prepare('SELECT 1 FROM likes WHERE from_id = ? AND to_id = ? AND is_like = 1')
         .get(targetId, userId);
 
-      const shouldAutoMatch =
-        Boolean(mutual) || (!isAnonymous && (isSuperlike || targetId === 1001 || targetId === 1003));
-      if (shouldAutoMatch) {
-        if (!mutual) {
-          db.prepare('INSERT OR IGNORE INTO likes (from_id, to_id, is_like) VALUES (?, ?, 1)').run(targetId, userId);
-          db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?').run(userId);
-        }
+      if (mutual) {
         const [u1, u2] = [userId, targetId].sort((a, b) => a - b);
         db.prepare("INSERT OR IGNORE INTO matches (user1_id, user2_id, source) VALUES (?, ?, 'swipe')").run(u1, u2);
         matched = true;
@@ -1431,7 +858,8 @@ async function startServer() {
   });
 
   app.post('/api/rewind', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const me = getProfileById(userId);
     if (!me) {
       res.status(404).json({ error: 'Профиль не найден' });
@@ -1456,7 +884,8 @@ async function startServer() {
   });
 
   app.post('/api/filters', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const me = getProfileById(userId);
     const f = req.body as Partial<UserFilters>;
     const minAge = Math.max(16, Math.min(99, Number(f.minAge ?? 18)));
@@ -1512,7 +941,8 @@ async function startServer() {
   });
 
   app.post('/api/profile', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const body = req.body as Partial<Profile>;
     const me = getProfileById(userId);
     if (!me) {
@@ -1599,7 +1029,8 @@ async function startServer() {
   });
 
   app.post('/api/subscribe', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const { tier, cycle } = req.body as { tier?: SubscriptionTier; cycle?: BillingCycle };
     const plan = SUBSCRIPTION_PLANS.find((p) => p.id === tier);
     if (!plan) {
@@ -1638,7 +1069,8 @@ async function startServer() {
   });
 
   app.post('/api/buy-item', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const { itemId } = req.body as { itemId?: string };
     const product = ONE_TIME_PRODUCTS.find((p) => p.id === itemId);
     if (!product) {
@@ -1677,7 +1109,8 @@ async function startServer() {
 
   // ── Premium Direct Chat WITHOUT Mutual Like (Free for Premium Black, or 25 ⭐ Pass) ──
   app.post('/api/direct-chat', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const targetId = Number(req.body?.targetId || 0);
     const initialMessage = String(req.body?.initialMessage || '').trim().slice(0, 400);
 
@@ -1768,7 +1201,8 @@ async function startServer() {
 
   // ── Recipient Accept or Delete a Pending Direct Chat Request ──────────────
   app.post('/api/matches/:partnerId/request-action', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const partnerId = Number(req.params.partnerId || 0);
     const action = req.body?.action === 'delete' ? 'delete' : 'accept';
     const [u1, u2] = [userId, partnerId].sort((a, b) => a - b);
@@ -1796,7 +1230,8 @@ async function startServer() {
 
   // ── Endless Mini-Game Revive (Second Chance for 10 ⭐) ────────────────────
   app.post('/api/games/revive', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const me = getProfileById(userId);
     if (!me) {
       res.status(404).json({ error: 'Профиль не найден' });
@@ -1827,7 +1262,8 @@ async function startServer() {
   });
 
   app.post('/api/incoming-likes/respond', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const { fromId, action } = req.body as { fromId?: number; action?: 'like' | 'skip' };
     if (!fromId || (action !== 'like' && action !== 'skip')) {
       res.status(400).json({ error: 'Некорректный запрос' });
@@ -1855,14 +1291,16 @@ async function startServer() {
   });
 
   app.get('/api/matches/:partnerId/messages', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const partnerId = Number(req.params.partnerId);
     const [a, b] = [userId, partnerId].sort((x, y) => x - y);
     res.json({ messages: getRoomMessages(`match:${a}:${b}`) });
   });
 
   app.post('/api/matches/:partnerId/messages', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const partnerId = Number(req.params.partnerId);
     const text = String(req.body?.text || '').trim().slice(0, 600);
     if (!text) {
@@ -1878,39 +1316,24 @@ async function startServer() {
       text
     );
 
-    // Friendly instant response for seeded profiles
-    const partner = getProfileById(partnerId);
-    if (partner && partnerId >= 1000) {
-      const priorCount = getRoomMessages(roomKey).filter((m) => m.senderId === userId).length;
-      const { reply } = generateBlindReply(partner, text, Math.min(priorCount, 1));
-      db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
-        `r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        roomKey,
-        partnerId,
-        reply
-      );
-    }
+
 
     res.json({ messages: getRoomMessages(roomKey), bootstrap: buildBootstrap(userId) });
   });
 
   app.post('/api/matches/:partnerId/share-contact', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const partnerId = Number(req.params.partnerId);
     const [u1, u2] = [userId, partnerId].sort((x, y) => x - y);
     const col = userId === u1 ? 'user1_shared' : 'user2_shared';
-    const otherCol = userId === u1 ? 'user2_shared' : 'user1_shared';
-    // For seeded profiles, partner happily reciprocates contact exchange
-    if (partnerId >= 1000) {
-      db.prepare(`UPDATE matches SET ${col} = 1, ${otherCol} = 1 WHERE user1_id = ? AND user2_id = ?`).run(u1, u2);
-    } else {
-      db.prepare(`UPDATE matches SET ${col} = 1 WHERE user1_id = ? AND user2_id = ?`).run(u1, u2);
-    }
+    db.prepare(`UPDATE matches SET ${col} = 1 WHERE user1_id = ? AND user2_id = ?`).run(u1, u2);
     res.json({ bootstrap: buildBootstrap(userId) });
   });
 
   app.post('/api/matches/:partnerId/gift', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const partnerId = Number(req.params.partnerId);
     const giftId = String(req.body?.giftId || '');
     const gift = PIXEL_GIFTS.find((g) => g.id === giftId);
@@ -1938,21 +1361,15 @@ async function startServer() {
       gift.likesBoost,
       partnerId
     );
-    if (partnerId >= 1000) {
-      db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
-        `gr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        roomKey,
-        partnerId,
-        `Вау, спасибо за «${gift.name}»!! Очень крутой пиксель-жест!`
-      );
-    }
+
     res.json({ messages: getRoomMessages(roomKey), bootstrap: buildBootstrap(userId) });
   });
 
   // ── Anonymous Blind Chat ("Искра" / "Блиц 3 мин" / "Правда или Действие") ──
 
   app.post('/api/blind/start', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const topic = (String(req.body?.topic || 'all') as TopicKey) || 'all';
     const rawMode = String(req.body?.mode || 'spark');
     const mode: BlindMode = rawMode === 'blitz' || rawMode === 'truth_dare' ? rawMode : 'spark';
@@ -1972,6 +1389,10 @@ async function startServer() {
     const topicFiltered = topic === 'all' ? profiles : profiles.filter((p) => p.topic === topic);
     const pool = topicFiltered.length > 0 ? topicFiltered : profiles;
     const partner = pool[Math.floor(Math.random() * pool.length)] || profiles[0];
+    if (!partner) {
+      res.status(404).json({ error: 'Сейчас нет свободных собеседников' });
+      return;
+    }
 
     const sessionId = `blind_${userId}_${Date.now()}`;
     db.prepare(
@@ -1981,20 +1402,14 @@ async function startServer() {
 
     const roomKey = `blind:${sessionId}`;
     const openerByMode: Record<BlindMode, string> = {
-      blitz: 'Таймер пошёл! У нас ровно 3 минуты, чтобы поймать вайб. Твоя главная страсть прямо сейчас — за 5 слов?',
-      truth_dare: 'Играем в «Правда или Действие» вслепую! Выбирай карточку внизу или задавай первый смелый вопрос!',
-      spark:
-        topic === 'night_vibe'
-          ? 'Привет, незнакомец! Тоже не спится? Что у тебя сегодня за настроение?'
-          : topic === 'cinema_games'
-            ? 'Хэй! Если бы нужно было выбрать один фильм или игру на сегодня вечером — что включим?'
-            : 'Привет! Приятно попасть в анонимку. Расскажи, что сегодня подняло тебе настроение?',
+      blitz: 'Блиц-чат запущен! У вас 3 минуты, чтобы поймать общий вайб.',
+      truth_dare: 'Режим «Правда или Действие» запущен! Отправь первое сообщение или выбери карточку.',
+      spark: 'Анонимный чат «Искра» начат! Поздоровайся с собеседником.',
     };
 
-    db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text, is_system) VALUES (?, ?, 0, ?, 1)').run(
       `b_open_${Date.now()}`,
       roomKey,
-      partner.userId,
       openerByMode[mode]
     );
 
@@ -2015,7 +1430,8 @@ async function startServer() {
   });
 
   app.post('/api/blind/message', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const sessionId = String(req.body?.sessionId || '');
     const text = String(req.body?.text || '').trim().slice(0, 500);
     if (!sessionId || !text) {
@@ -2046,46 +1462,27 @@ async function startServer() {
       text
     );
 
-    const userTurns = getRoomMessages(roomKey).filter((m) => m.senderId === userId).length;
-    const { reply, vibeDelta, wantsReveal } = generateBlindReply(partner, text, Math.max(0, userTurns - 1));
-    const nextVibe = Math.min(100, Number(row.vibe_score || 24) + vibeDelta);
-    const nextPartnerReveal = Boolean(row.partner_reveal) || wantsReveal || nextVibe >= 68;
-
-    db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
-      `bp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      roomKey,
-      partnerId,
-      reply
-    );
-
-    let nextStatus = String(row.status);
-    if (Boolean(row.my_reveal) && nextPartnerReveal && nextStatus === 'chatting') {
-      nextStatus = 'revealed';
-    }
-
-    db.prepare(
-      'UPDATE web_blind_sessions SET vibe_score = ?, partner_reveal = ?, status = ? WHERE session_id = ?'
-    ).run(nextVibe, nextPartnerReveal ? 1 : 0, nextStatus, sessionId);
-
-    const isRevealed = nextStatus === 'revealed' || nextStatus === 'matched';
+    const status = String(row.status);
+    const isRevealed = status === 'revealed' || status === 'matched';
 
     res.json({
       session: {
         sessionId,
         topic: String(row.topic) as TopicKey,
         mode: (String(row.mode || 'spark') as BlindMode),
-        status: nextStatus,
+        status,
         partner: isRevealed ? partner : null,
         myReveal: Boolean(row.my_reveal),
-        partnerReveal: nextPartnerReveal,
-        vibeScore: nextVibe,
+        partnerReveal: Boolean(row.partner_reveal),
+        vibeScore: Number(row.vibe_score || 24),
         messages: getRoomMessages(roomKey),
       },
     });
   });
 
   app.post('/api/blind/reveal', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const sessionId = String(req.body?.sessionId || '');
     const row = db
       .prepare('SELECT * FROM web_blind_sessions WHERE session_id = ? AND user_id = ?')
@@ -2102,15 +1499,20 @@ async function startServer() {
     }
 
     const roomKey = `blind:${sessionId}`;
-    // Both sides agree -> mutual reveal!
-    db.prepare(
-      "UPDATE web_blind_sessions SET my_reveal = 1, partner_reveal = 1, status = 'revealed', vibe_score = MAX(vibe_score, 85) WHERE session_id = ?"
-    ).run(sessionId);
+    const partnerRevealed = Boolean(row.partner_reveal);
+    const nextStatus = partnerRevealed ? 'revealed' : 'chatting';
+
+    db.prepare('UPDATE web_blind_sessions SET my_reveal = 1, status = ? WHERE session_id = ?').run(
+      nextStatus,
+      sessionId
+    );
 
     db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text, is_system) VALUES (?, ?, 0, ?, 1)').run(
       `sys_rev_${Date.now()}`,
       roomKey,
-      'Взаимное согласие получено! Анкеты открыты — теперь решите, ставить лайк или идти дальше.'
+      partnerRevealed
+        ? 'Взаимное согласие получено! Анкеты открыты — теперь решите, ставить лайк или идти дальше.'
+        : 'Ты предложил(а) открыть анкеты. Ждём подтверждения собеседника.'
     );
 
     res.json({
@@ -2118,18 +1520,19 @@ async function startServer() {
         sessionId,
         topic: String(row.topic) as TopicKey,
         mode: (String(row.mode || 'spark') as BlindMode),
-        status: 'revealed',
-        partner,
+        status: nextStatus,
+        partner: partnerRevealed ? partner : null,
         myReveal: true,
-        partnerReveal: true,
-        vibeScore: Math.max(85, Number(row.vibe_score || 85)),
+        partnerReveal: partnerRevealed,
+        vibeScore: Number(row.vibe_score || 24),
         messages: getRoomMessages(roomKey),
       },
     });
   });
 
   app.post('/api/blind/vote', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const { sessionId, action } = req.body as { sessionId?: string; action?: 'like' | 'skip' };
     if (!sessionId || (action !== 'like' && action !== 'skip')) {
       res.status(400).json({ error: 'Некорректное решение' });
@@ -2241,7 +1644,8 @@ async function startServer() {
   }
 
   app.get('/api/rooms/:topic', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const topic = String(req.params.topic || 'night_vibe');
     const boot = buildBootstrap(userId);
     res.json({
@@ -2251,7 +1655,8 @@ async function startServer() {
   });
 
   app.post('/api/rooms/:topic/message', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const topic = String(req.params.topic || 'night_vibe');
     const text = String(req.body?.text || '').trim().slice(0, 320);
     if (!text) {
@@ -2292,29 +1697,7 @@ async function startServer() {
       userId
     );
 
-    // Lively anonymous room reply from another masked guest
-    const roomGuests: [number, string, string][] = [
-      [1001, 'Лунный Пиксель #42', '#FF3E6C'],
-      [1002, 'Тёплый Эспрессо #31', '#A78BFA'],
-      [1004, 'Ретро Картридж #88', '#2CE8C6'],
-      [1005, 'Солнечный Бегун #23', '#FFD147'],
-    ];
-    const [guestId, guestAlias, guestHue] = roomGuests[Math.floor(Math.random() * roomGuests.length)];
-    const guest = getProfileById(guestId);
-    if (guest) {
-      const { reply } = generateBlindReply(guest, text, 0);
-      db.prepare(
-        'INSERT INTO anon_room_messages (id, topic, sender_id, alias, mask_hue, text, is_vip) VALUES (?, ?, ?, ?, ?, ?, ?)'
-      ).run(
-        `rm_r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        topic,
-        guestId,
-        guestAlias,
-        guestHue,
-        reply,
-        guest.subscriptionTier === 'premium' ? 1 : 0
-      );
-    }
+
 
     const boot = buildBootstrap(userId);
     res.json({
@@ -2325,7 +1708,8 @@ async function startServer() {
   });
 
   app.post('/api/rooms/:topic/secret-like', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const topic = String(req.params.topic || 'night_vibe');
     const targetUserId = Number(req.body?.targetUserId || 0);
     if (!targetUserId || targetUserId === userId) {
@@ -2361,7 +1745,8 @@ async function startServer() {
   // ── Daily Pixel Fortune Wheel ("Колесо Вайба") ─────────────────────────────
 
   app.post('/api/wheel/spin', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const meRow = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as Record<string, unknown>;
     const me = rowToProfile(meRow);
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -2420,7 +1805,8 @@ async function startServer() {
   // ── Community Posts Feed & 10-Star Anonymous Post Likes ────────────────────
 
   app.post('/api/posts', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const topic = String(req.body?.topic || 'romance').slice(0, 32);
     const text = String(req.body?.text || '').trim().slice(0, 280);
     const rawTheme = String(req.body?.moodTheme || 'sunset');
@@ -2443,7 +1829,8 @@ async function startServer() {
   });
 
   app.post('/api/posts/:postId/like', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const postId = String(req.params.postId || '');
     const anonymous = Boolean(req.body?.anonymous);
 
@@ -2538,7 +1925,8 @@ async function startServer() {
   // ── 2D Pixel Mini-Games Reward & Leaderboard Endpoint ──────────────────────
 
   app.post('/api/games/reward', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const rawGame = String(req.body?.gameId || '');
     const score = Math.max(0, Math.min(9999, Number(req.body?.score || 0)));
     const partnerName = String(req.body?.partnerName || '').trim().slice(0, 40);
@@ -2616,7 +2004,8 @@ async function startServer() {
   // ── Hidden Mystery Gifts & Telegram Star Gift Relay via Bot ────────────────
 
   app.post('/api/gifts/send', async (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const targetUserId = Number(req.body?.targetUserId || 0);
     const giftId = String(req.body?.giftId || '');
     const isHidden = Boolean(req.body?.isHidden);
@@ -2723,19 +2112,7 @@ async function startServer() {
         isTgRelay || Boolean(tgGift) ? 1 : 0
       );
 
-      if (targetUserId >= 1000) {
-        const thanks = isHidden
-          ? `Вау!! Интрига дня — тайный подарок! Уже жму распаковать 🎁✨`
-          : tgGift
-            ? `Ого, настоящий Telegram-подарок «${giftName}» прямо через бота!! Это безумно приятно 💖`
-            : `Спасибо за «${giftName}»! Это лучший пиксель-сюрприз сегодня ✨`;
-        db.prepare('INSERT INTO chat_messages (id, room_key, sender_id, text) VALUES (?, ?, ?, ?)').run(
-          `gr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          roomKey,
-          targetUserId,
-          thanks
-        );
-      }
+
       updatedMessages = getRoomMessages(roomKey);
     }
 
@@ -2778,14 +2155,15 @@ async function startServer() {
 
     res.json({
       giftRecordId,
-      tgRelayDispatched: tgRelayDispatched || Boolean(tgGift || isTgRelay),
+      tgRelayDispatched,
       messages: updatedMessages,
       bootstrap: buildBootstrap(userId),
     });
   });
 
   app.post('/api/gifts/:giftId/unbox', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
+    const userId = requireUserId(req, res);
+    if (!userId) return;
     const giftId = String(req.params.giftId || '');
     const row = db
       .prepare(
@@ -2808,14 +2186,6 @@ async function startServer() {
       senderRevealed: String(row.sender_name || 'Тайный поклонник'),
       bootstrap: buildBootstrap(userId),
     });
-  });
-
-  app.post('/api/referral/claim', (req: Request, res: Response) => {
-    const userId = resolveUserId(req);
-    db.prepare(
-      'UPDATE users SET bonus_swipes = COALESCE(bonus_swipes, 0) + 10, referral_count = COALESCE(referral_count, 0) + 1 WHERE user_id = ?'
-    ).run(userId);
-    res.json({ bootstrap: buildBootstrap(userId) });
   });
 
   if (process.env.NODE_ENV === 'production') {

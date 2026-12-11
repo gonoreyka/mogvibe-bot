@@ -18,7 +18,6 @@ import {
   activateSubscription,
   buyOneTimeItem,
   claimMiniGameReward,
-  claimReferralDemo,
   createPost,
   fetchBootstrap,
   likePost,
@@ -476,16 +475,6 @@ export function App() {
     }
   };
 
-  const handleClaimReferral = async () => {
-    try {
-      const res = await claimReferralDemo();
-      setData(res.bootstrap);
-      showToast(tr('Начислено +10 бонусных свайпов за друга!', '+10 bonus swipes claimed!'));
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : tr('Ошибка начисления бонуса', 'Bonus claim failed'));
-    }
-  };
-
   const handleBlindStart = async (
     topic: TopicKey,
     mode: BlindMode,
@@ -681,7 +670,6 @@ export function App() {
               theme={theme}
               onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
               onSaveProfile={handleSaveProfile}
-              onClaimReferral={handleClaimReferral}
               onOpenSubscriptions={() => setTab('plans')}
               onOpenRanks={() => setTab('ranks')}
               onOpenGames={() => setGamesModalOpen(true)}

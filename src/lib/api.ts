@@ -316,7 +316,3 @@ export function unboxGift(giftRecordId: string): Promise<{
     method: 'POST',
   });
 }
-
-export function claimReferralDemo(): Promise<{ bootstrap: ExtendedBootstrapResponse }> {
-  return apiFetch('/api/referral/claim', { method: 'POST' });
-}
