@@ -229,7 +229,7 @@ async def _notify_streak(message: Message, user_id: int) -> None:
 
 
 def _profile_keyboard(user: dict | None = None) -> InlineKeyboardMarkup:
-    stars_bal = db.get_stars_balance(user["user_id"]) if user else 50
+    stars_bal = db.get_stars_balance(user["user_id"]) if user else 0
     rows: list[list[InlineKeyboardButton]] = []
     if WEBAPP_URL.startswith("https://"):
         rows.append([InlineKeyboardButton(text="✨ Открыть Mini App", web_app=WebAppInfo(url=WEBAPP_URL))])
@@ -1731,13 +1731,55 @@ async def cb_buy(cb: CallbackQuery) -> None:
     await cb.answer()
 
 
+MINIAPP_SUB_PLANS: dict[tuple[str, str], tuple[int, int, int]] = {
+    ("lite", "month"): (49, 30, 0),
+    ("lite", "quarter"): (111, 90, 0),
+    ("lite", "year"): (324, 365, 0),
+    ("plus", "month"): (129, 30, 15),
+    ("plus", "quarter"): (291, 90, 15),
+    ("plus", "year"): (852, 365, 15),
+    ("premium", "month"): (249, 30, 50),
+    ("premium", "quarter"): (561, 90, 50),
+    ("premium", "year"): (1644, 365, 50),
+}
+
+MINIAPP_ITEMS: dict[str, int] = {
+    "direct_pass_1": 25,
+    "boost_24h": 30,
+    "superlikes_5": 35,
+    "unlock_likes": 15,
+    "stars_50": 50,
+    "stars_150": 150,
+    "stars_500": 500,
+}
+
+
 @dp.pre_checkout_query()
 async def pre_checkout(query: PreCheckoutQuery) -> None:
-    valid = {f"stars:{k}" for k in STARS_PRODUCTS}
-    if query.invoice_payload not in valid:
+    payload = query.invoice_payload
+    if payload.startswith("stars:sub:"):
+        parts = payload.split(":")
+        if len(parts) == 4 and (parts[2], parts[3]) in MINIAPP_SUB_PLANS:
+            expected = MINIAPP_SUB_PLANS[(parts[2], parts[3])][0]
+            if query.total_amount == expected:
+                await query.answer(ok=True)
+                return
+        await query.answer(ok=False, error_message="Некорректная подписка")
+        return
+
+    if payload.startswith("stars:item:"):
+        item_id = payload.split(":", 2)[2]
+        if item_id in MINIAPP_ITEMS and query.total_amount == MINIAPP_ITEMS[item_id]:
+            await query.answer(ok=True)
+            return
         await query.answer(ok=False, error_message="Некорректный товар")
         return
-    await query.answer(ok=True)
+
+    legacy_key = payload.split(":", 1)[1] if payload.startswith("stars:") else ""
+    if legacy_key in STARS_PRODUCTS and query.total_amount == STARS_PRODUCTS[legacy_key][2]:
+        await query.answer(ok=True)
+        return
+    await query.answer(ok=False, error_message="Некорректный товар")
 
 
 @dp.message(F.successful_payment)
@@ -1752,6 +1794,43 @@ async def on_payment(message: Message) -> None:
         return
 
     db.log_event(uid, "payment_succeeded", payload)
+    if payload.startswith("stars:sub:"):
+        parts = payload.split(":")
+        if len(parts) == 4 and (parts[2], parts[3]) in MINIAPP_SUB_PLANS:
+            tier, _cycle = parts[2], parts[3]
+            _, days, bonus_stars = MINIAPP_SUB_PLANS[(tier, _cycle)]
+            db.activate_subscription(uid, tier, days=days)
+            if bonus_stars > 0:
+                db.add_stars_balance(uid, bonus_stars)
+            bonus_note = f" и начислено <b>+{bonus_stars} ⭐</b>" if bonus_stars > 0 else ""
+            await message.answer(f"⚡ <b>Тариф {tier.upper()} активирован на {days} дн.!</b>{bonus_note}")
+            return
+
+    if payload.startswith("stars:item:"):
+        item_id = payload.split(":", 2)[2]
+        if item_id == "direct_pass_1":
+            bal = db.add_stars_balance(uid, 25)
+            await message.answer(f"⚡ <b>+25 ⭐ для Прямого чата зачислено!</b> Баланс: <b>{bal} ⭐</b>.")
+        elif item_id == "boost_24h":
+            db.activate_boost(uid, hours=24)
+            await message.answer("🚀 <b>Буст активирован на 24 часа!</b> Твоя анкета в топе.")
+        elif item_id == "superlikes_5":
+            db.add_superlikes(uid, 5)
+            await message.answer("⭐ <b>+5 Суперлайков начислено!</b>")
+        elif item_id == "unlock_likes":
+            db.unlock_incoming_likes(uid)
+            await message.answer("💌 <b>Входящие лайки открыты!</b>")
+        elif item_id == "stars_50":
+            bal = db.add_stars_balance(uid, 50)
+            await message.answer(f"⭐ <b>+50 Stars зачислено!</b> Баланс: <b>{bal} ⭐</b>.")
+        elif item_id == "stars_150":
+            bal = db.add_stars_balance(uid, 180)
+            await message.answer(f"⭐ <b>+180 Stars (+20% бонус) зачислено!</b> Баланс: <b>{bal} ⭐</b>.")
+        elif item_id == "stars_500":
+            bal = db.add_stars_balance(uid, 650)
+            await message.answer(f"👑 <b>+650 VIP Stars (+30% бонус) зачислено!</b> Баланс: <b>{bal} ⭐</b>.")
+        return
+
     if payload == "stars:sub_lite":
         db.activate_subscription(uid, "lite", days=30)
         await message.answer("✨ <b>Тариф Lite активирован на 30 дней!</b> Открыты «Кто лайкнул» и точные фильтры.")

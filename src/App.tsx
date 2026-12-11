@@ -15,9 +15,8 @@ import type {
 } from './types';
 import {
   type ExtendedBootstrapResponse,
-  activateSubscription,
-  buyOneTimeItem,
   claimMiniGameReward,
+  createPaymentInvoice,
   createPost,
   fetchBootstrap,
   likePost,
@@ -38,7 +37,7 @@ import {
   unboxGift,
   voteBlindReveal,
 } from './lib/api';
-import { initTelegramWebApp } from './lib/telegram';
+import { initTelegramWebApp, openTelegramInvoice } from './lib/telegram';
 import { useI18n } from './lib/i18n';
 import { PixelFxCanvas } from './components/PixelFxCanvas';
 import { PixelMascot, PixelSkyBackdrop } from './components/PixelArt';
@@ -53,6 +52,7 @@ import { LikesMatchesView } from './components/LikesMatchesView';
 import { RanksView } from './components/RanksView';
 import { SubscriptionsView } from './components/SubscriptionsView';
 import { ProfileView } from './components/ProfileView';
+import { OnboardingView } from './components/OnboardingView';
 import { FilterModal } from './components/FilterModal';
 import { MatchModal } from './components/MatchModal';
 
@@ -423,45 +423,62 @@ export function App() {
     }
   };
 
+  const pollAfterPayment = async () => {
+    for (let i = 0; i < 4; i++) {
+      await new Promise((r) => setTimeout(r, 800));
+      try {
+        const fresh = await fetchBootstrap();
+        setData(fresh);
+      } catch {
+        // retry
+      }
+    }
+  };
+
   const handleActivatePlan = async (tier: SubscriptionTier, cycle: BillingCycle) => {
+    if (tier === 'free') {
+      showToast(tr('Free — базовый тариф', 'Free is the base tier'));
+      return;
+    }
     try {
-      const res = await activateSubscription(tier, cycle);
-      setData(res.bootstrap);
-      showToast(
-        tier === 'free'
-          ? tr('Переключено на базовый тариф Free', 'Switched to Free tier')
-          : tier === 'premium'
-            ? tr('Тариф PREMIUM BLACK активирован (+50 ⭐ бонус)! ⚡', 'PREMIUM BLACK activated (+50 ⭐ bonus)! ⚡')
-            : tr(`Тариф ${tier.toUpperCase()} активирован!`, `${tier.toUpperCase()} plan activated!`)
-      );
+      const { invoiceUrl } = await createPaymentInvoice({ kind: 'sub', id: tier, cycle });
+      const status = await openTelegramInvoice(invoiceUrl);
+      if (status === 'paid' || status === 'pending') {
+        showToast(
+          tr(
+            `Оплата прошла! Активируем тариф ${tier.toUpperCase()}... ⚡`,
+            `Payment received! Activating ${tier.toUpperCase()}... ⚡`
+          )
+        );
+        await pollAfterPayment();
+      } else if (status === 'cancelled') {
+        showToast(tr('Оплата отменена', 'Payment cancelled'));
+      } else {
+        showToast(tr('Оплата не прошла', 'Payment failed'));
+      }
     } catch (e) {
-      showToast(e instanceof Error ? e.message : tr('Не удалось активировать подписку', 'Activation failed'));
+      showToast(e instanceof Error ? e.message : tr('Не удалось создать счёт Stars', 'Failed to create Stars invoice'));
     }
   };
 
   const handleBuyItem = async (itemId: OneTimeProductId) => {
     try {
-      const res = await buyOneTimeItem(itemId);
-      setData(res.bootstrap);
-      if (itemId === 'direct_pass_1') {
-        showToast(tr('+25 ⭐ зачислено — открой любой Прямой чат без мэтча! ⚡', '+25 ⭐ added — start any Direct Chat now! ⚡'));
-      } else if (itemId === 'boost_24h') {
-        showToast(tr('Буст на 24ч активирован! Анкета в топе.', '24h Top Spotlight active! Your card is #1.'));
-      } else if (itemId === 'superlikes_5') {
-        showToast(tr('+5 Суперлайков зачислено!', '+5 Superlikes added!'));
-      } else if (itemId === 'stars_50') {
-        showToast(tr('+50 Telegram Stars ⭐ зачислено на баланс!', '+50 Telegram Stars ⭐ added!'));
-      } else if (itemId === 'stars_150') {
-        showToast(tr('+180 Telegram Stars ⭐ (+20% бонус) зачислено!', '+180 Telegram Stars ⭐ (+20% bonus) added!'));
-      } else if (itemId === 'stars_500') {
-        showToast(tr('+650 VIP Stars ⭐ (+30% бонус) зачислено!', '+650 VIP Stars ⭐ (+30% bonus) added!'));
+      const { invoiceUrl } = await createPaymentInvoice({ kind: 'item', id: itemId });
+      const status = await openTelegramInvoice(invoiceUrl);
+      if (status === 'paid' || status === 'pending') {
+        showToast(tr('Оплата прошла! Начисляем покупку... ⭐', 'Payment received! Applying purchase... ⭐'));
+        await pollAfterPayment();
+        if (itemId === 'unlock_likes') {
+          setLikesSubTab('likes');
+          setTab('likes');
+        }
+      } else if (status === 'cancelled') {
+        showToast(tr('Покупка отменена', 'Purchase cancelled'));
       } else {
-        showToast(tr('Входящие лайки открыты!', 'Incoming likes unlocked!'));
-        setLikesSubTab('likes');
-        setTab('likes');
+        showToast(tr('Оплата не прошла', 'Payment failed'));
       }
     } catch (e) {
-      showToast(e instanceof Error ? e.message : tr('Ошибка покупки', 'Purchase failed'));
+      showToast(e instanceof Error ? e.message : tr('Не удалось создать счёт Stars', 'Failed to create Stars invoice'));
     }
   };
 
@@ -549,6 +566,19 @@ export function App() {
           </button>
         </div>
       </div>
+    );
+  }
+
+  if (data.needsOnboarding) {
+    return (
+      <OnboardingView
+        me={data.me}
+        onComplete={async (patch) => {
+          const res = await saveProfile(patch);
+          setData(res.bootstrap);
+          showToast(tr('Анкета создана! Добро пожаловать ⚡', 'Profile created! Welcome ⚡'));
+        }}
+      />
     );
   }
 

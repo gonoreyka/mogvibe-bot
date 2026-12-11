@@ -45,11 +45,8 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
 
   const handlePlan = async (tier: SubscriptionTier) => {
     setBusyId(tier);
-    playPixelSfx(tier === 'free' ? 'tap' : 'levelup');
-    triggerHaptic('success');
-    if (tier !== 'free') {
-      emitPixelBurst('levelup', window.innerWidth * 0.5, window.innerHeight * 0.35, `${tier.toUpperCase()} ON!`);
-    }
+    playPixelSfx(tier === 'free' ? 'tap' : 'coin');
+    triggerHaptic('light');
     try {
       await onActivatePlan(tier, cycle);
     } finally {
@@ -60,8 +57,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
   const handleItem = async (itemId: OneTimeProductId) => {
     setBusyId(itemId);
     playPixelSfx('coin');
-    triggerHaptic('success');
-    emitPixelBurst('wheel', window.innerWidth * 0.5, window.innerHeight * 0.5, tr('Активировано!', 'Activated!'));
+    triggerHaptic('light');
     try {
       await onBuyOneTime(itemId);
     } finally {
@@ -255,7 +251,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
               <button
                 type="button"
                 data-testid={`activate-plan-${plan.id}`}
-                disabled={isActive || busyId === plan.id}
+                disabled={isActive || busyId === plan.id || plan.monthlyRub === 0}
                 onClick={() => void handlePlan(plan.id)}
                 className={`pixel-btn mt-5 h-11 w-full rounded-xl font-pixel text-xs font-bold disabled:cursor-default disabled:opacity-60 ${
                   isActive
@@ -272,10 +268,10 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
                 {isActive
                   ? tr('Текущий тариф', 'Current Plan')
                   : busyId === plan.id
-                    ? tr('Активация...', 'Activating...')
+                    ? tr('Оплата...', 'Opening...')
                     : plan.monthlyRub === 0
-                      ? tr('Перейти на Free', 'Switch to Free')
-                      : tr(`Подключить ${plan.name}`, `Get ${plan.name}`)}
+                      ? tr('Базовый тариф', 'Base Plan')
+                      : tr(`Оплатить ${pricing.stars} ⭐`, `Pay ${pricing.stars} ⭐`)}
               </button>
             </article>
           );

@@ -187,8 +187,10 @@ class TestMogVibeCore(unittest.TestCase):
         self._create_user(301, name="Алина")
         self._create_user(302, name="Макс")
 
-        # Default balance is 50 stars; sending a 10-star anonymous like deducts 10 stars
-        self.assertEqual(db.get_stars_balance(301), 50)
+        # Default balance is 0 stars; after topping up 50 stars, sending a 10-star anonymous like deducts 10 stars
+        self.assertEqual(db.get_stars_balance(301), 0)
+        db.add_stars_balance(301, 50)
+        db.add_stars_balance(302, 50)
         res = db.send_anon_like_with_stars(301, 302)
         self.assertTrue(res["ok"])
         self.assertEqual(res["balance"], 40)
@@ -242,6 +244,7 @@ class TestMogVibeCore(unittest.TestCase):
         self.assertEqual(top[0]["score"], 34)
 
         # Hidden Telegram Star Gift Relay + Unboxing
+        db.add_stars_balance(401, 50)
         sent = db.send_special_gift_record(
             sender_id=401,
             recipient_id=402,

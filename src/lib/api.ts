@@ -80,22 +80,14 @@ export function saveProfile(profile: Partial<Profile>): Promise<{ bootstrap: Ext
   });
 }
 
-export function activateSubscription(
-  tier: SubscriptionTier,
-  cycle: BillingCycle
-): Promise<{ activated: SubscriptionTier; bootstrap: ExtendedBootstrapResponse }> {
-  return apiFetch('/api/subscribe', {
+export function createPaymentInvoice(payload: {
+  kind: 'sub' | 'item';
+  id: SubscriptionTier | OneTimeProductId;
+  cycle?: BillingCycle;
+}): Promise<{ invoiceUrl: string; payload: string }> {
+  return apiFetch('/api/payments/create-invoice', {
     method: 'POST',
-    body: JSON.stringify({ tier, cycle }),
-  });
-}
-
-export function buyOneTimeItem(
-  itemId: OneTimeProductId
-): Promise<{ purchased: string; bootstrap: ExtendedBootstrapResponse }> {
-  return apiFetch('/api/buy-item', {
-    method: 'POST',
-    body: JSON.stringify({ itemId }),
+    body: JSON.stringify(payload),
   });
 }
 

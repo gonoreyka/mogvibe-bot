@@ -226,7 +226,7 @@ def init_db() -> None:
             "ALTER TABLE users ADD COLUMN wheel_spin_date TEXT DEFAULT ''",
             "ALTER TABLE users ADD COLUMN room_msgs_today INTEGER DEFAULT 0",
             "ALTER TABLE users ADD COLUMN room_msg_date TEXT DEFAULT ''",
-            "ALTER TABLE users ADD COLUMN stars_balance INTEGER DEFAULT 50",
+            "ALTER TABLE users ADD COLUMN stars_balance INTEGER DEFAULT 0",
             "ALTER TABLE users ADD COLUMN games_won_today INTEGER DEFAULT 0",
             "ALTER TABLE users ADD COLUMN games_won_date TEXT DEFAULT ''",
             "ALTER TABLE users ADD COLUMN birth_date TEXT DEFAULT '2000-05-14'",
@@ -1235,29 +1235,29 @@ ANON_LIKE_STARS_COST = 10
 
 def get_stars_balance(user_id: int) -> int:
     with _connect() as conn:
-        row = conn.execute("SELECT COALESCE(stars_balance, 50) AS s FROM users WHERE user_id = ?", (user_id,)).fetchone()
+        row = conn.execute("SELECT COALESCE(stars_balance, 0) AS s FROM users WHERE user_id = ?", (user_id,)).fetchone()
         return int(row["s"]) if row else 0
 
 
 def add_stars_balance(user_id: int, amount: int) -> int:
     with _connect() as conn:
         conn.execute(
-            "UPDATE users SET stars_balance = COALESCE(stars_balance, 50) + ? WHERE user_id = ?",
+            "UPDATE users SET stars_balance = COALESCE(stars_balance, 0) + ? WHERE user_id = ?",
             (amount, user_id),
         )
-        row = conn.execute("SELECT COALESCE(stars_balance, 50) AS s FROM users WHERE user_id = ?", (user_id,)).fetchone()
+        row = conn.execute("SELECT COALESCE(stars_balance, 0) AS s FROM users WHERE user_id = ?", (user_id,)).fetchone()
         return int(row["s"]) if row else 0
 
 
 def send_anon_like_with_stars(from_id: int, to_id: int, message: str | None = None) -> dict:
     """Deducts 10 ⭐ and records an anonymous like (is_anonymous=1)."""
     with _connect() as conn:
-        row = conn.execute("SELECT COALESCE(stars_balance, 50) AS s FROM users WHERE user_id = ?", (from_id,)).fetchone()
+        row = conn.execute("SELECT COALESCE(stars_balance, 0) AS s FROM users WHERE user_id = ?", (from_id,)).fetchone()
         bal = int(row["s"]) if row else 0
         if bal < ANON_LIKE_STARS_COST:
             return {"ok": False, "balance": bal, "matched": False}
         conn.execute(
-            "UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?",
+            "UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 0) - ?) WHERE user_id = ?",
             (ANON_LIKE_STARS_COST, from_id),
         )
         conn.execute(
@@ -1331,14 +1331,14 @@ def like_post(user_id: int, post_id: str, anonymous: bool = False) -> dict:
             if already:
                 return {"ok": False, "error": "already_liked", "matched": False}
             bal_row = conn.execute(
-                "SELECT COALESCE(stars_balance, 50) AS s FROM users WHERE user_id = ?",
+                "SELECT COALESCE(stars_balance, 0) AS s FROM users WHERE user_id = ?",
                 (user_id,),
             ).fetchone()
             bal = int(bal_row["s"]) if bal_row else 0
             if bal < ANON_LIKE_STARS_COST:
                 return {"ok": False, "error": "no_stars", "balance": bal, "matched": False}
             conn.execute(
-                "UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?",
+                "UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 0) - ?) WHERE user_id = ?",
                 (ANON_LIKE_STARS_COST, user_id),
             )
             conn.execute(
@@ -1426,7 +1426,7 @@ def claim_mini_game_reward(
             UPDATE users SET
                 bonus_swipes = COALESCE(bonus_swipes, 0) + ?,
                 likes_count = COALESCE(likes_count, 0) + ?,
-                stars_balance = COALESCE(stars_balance, 50) + ?,
+                stars_balance = COALESCE(stars_balance, 0) + ?,
                 games_won_today = ?,
                 games_won_date = ?
             WHERE user_id = ?
@@ -1503,7 +1503,7 @@ def send_special_gift_record(
 ) -> dict:
     with _connect() as conn:
         bal_row = conn.execute(
-            "SELECT COALESCE(stars_balance, 50) AS s FROM users WHERE user_id = ?",
+            "SELECT COALESCE(stars_balance, 0) AS s FROM users WHERE user_id = ?",
             (sender_id,),
         ).fetchone()
         bal = int(bal_row["s"]) if bal_row else 0
@@ -1511,7 +1511,7 @@ def send_special_gift_record(
             return {"ok": False, "error": "no_stars", "balance": bal}
         if stars_cost > 0:
             conn.execute(
-                "UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?",
+                "UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 0) - ?) WHERE user_id = ?",
                 (stars_cost, sender_id),
             )
         gift_rec_id = f"gift_{uuid.uuid4().hex[:10]}"

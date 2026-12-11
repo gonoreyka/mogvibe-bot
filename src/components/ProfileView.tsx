@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Camera,
   Check,
   Copy,
   EyeOff,
@@ -12,6 +13,7 @@ import {
   Settings,
   ShieldCheck,
   Sun,
+  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -55,6 +57,7 @@ import {
   getZodiacLabel,
   useI18n,
 } from '../lib/i18n';
+import { readImageAsDataUrl } from '../lib/imageUpload';
 import { isPixelSfxEnabled, playPixelSfx, setPixelSfxEnabled } from '../lib/pixelAudio';
 import { emitPixelBurst } from './PixelFxCanvas';
 import {
@@ -116,7 +119,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenNumerologist,
 }) => {
   const { lang, setLang, toggleLang, tr } = useI18n();
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(true);
   const [settingsTab, setSettingsTab] = useState<'edit' | 'prefs'>('edit');
 
   const [name, setName] = useState(me.name);
@@ -136,6 +139,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [interestsStr, setInterestsStr] = useState(me.interests.join(', '));
   const [bio, setBio] = useState(me.bio);
   const [moodStatus, setMoodStatus] = useState(me.moodStatus || MOOD_PRESETS[0]);
+  const [photos, setPhotos] = useState<string[]>(me.photos || []);
+  const [photoErr, setPhotoErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -161,6 +166,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setInterestsStr(me.interests.join(', '));
     setBio(me.bio);
     setMoodStatus(me.moodStatus || MOOD_PRESETS[0]);
+    setPhotos(me.photos || []);
   }, [me]);
 
   const myLifePath = calculateLifePathNumber(birthDate);
@@ -192,6 +198,29 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     await onSaveProfile({ cardFrame: frameId });
   };
 
+  const handleAddPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoErr(null);
+    try {
+      const dataUrl = await readImageAsDataUrl(file);
+      const next = [...photos, dataUrl].slice(0, 3);
+      setPhotos(next);
+      playPixelSfx('coin');
+      await onSaveProfile({ photos: next });
+    } catch (err) {
+      setPhotoErr(err instanceof Error ? err.message : tr('Не удалось загрузить фото', 'Failed to load photo'));
+    }
+  };
+
+  const handleRemovePhoto = async (idx: number) => {
+    const next = photos.filter((_, i) => i !== idx);
+    setPhotos(next);
+    playPixelSfx('tap');
+    await onSaveProfile({ photos: next });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !city.trim()) return;
@@ -213,6 +242,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         drinking,
         occupation: occupation.trim(),
         moodStatus: moodStatus.trim(),
+        photos,
         interests: interestsStr
           .split(',')
           .map((s) => s.trim())
@@ -271,8 +301,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             data-testid="profile-settings-gear"
             onClick={() => {
               playPixelSfx('tap');
-              setSettingsTab('edit');
-              setSettingsOpen(true);
+              setSettingsOpen((v) => !v);
             }}
             aria-label={tr('Настройки и редактирование профиля', 'Settings & Edit Profile')}
             className="pixel-btn flex h-11 w-11 items-center justify-center rounded-xl bg-[#FF3E6C] text-white"
@@ -281,6 +310,585 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* INLINE SETTINGS & PROFILE EDITOR (Immediately Open at Top) */}
+      {settingsOpen && (
+        <div
+          className="pixel-card overflow-hidden rounded-3xl bg-[#FFF8EE] text-[#1D1A33] dark:bg-[#16132B] dark:text-[#F6F5FF]"
+          data-testid="profile-settings-modal"
+        >
+          <div className="flex items-center justify-between gap-3 border-b-2 border-[#262144]/15 px-5 py-3.5 dark:border-[#3D3669]">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#11101E] bg-[#FF3E6C] text-white">
+                <Settings className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 id="profile-settings-title" className="font-display text-base font-bold leading-tight">
+                  {tr('Настройки и анкета', 'Settings & Profile')}
+                </h2>
+                <p className="text-[11px] text-[#5A557A] dark:text-[#B4AFD6]">
+                  {tr('Фото, редактирование данных, язык, тема и приватность', 'Photos, profile edit, language, theme & privacy')}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(false)}
+              aria-label={tr('Свернуть настройки', 'Collapse settings')}
+              className="pixel-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#1D1A33] dark:bg-[#272446] dark:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="border-b border-[#262144]/10 px-5 py-2.5 dark:border-[#3D3669]/60">
+            <div className="grid grid-cols-2 gap-1.5 rounded-2xl border-2 border-[#262144]/15 bg-white/70 p-1 dark:border-[#3D3669] dark:bg-[#141226]">
+              <button
+                type="button"
+                data-testid="settings-tab-edit"
+                onClick={() => {
+                  playPixelSfx('tap');
+                  setSettingsTab('edit');
+                }}
+                className={`min-h-[38px] rounded-xl font-pixel text-xs font-bold transition-colors ${
+                  settingsTab === 'edit'
+                    ? 'bg-[#FF3E6C] text-white shadow-[2px_2px_0px_#11101E]'
+                    : 'text-[#5A557A] dark:text-[#B4AFD6]'
+                }`}
+              >
+                {tr('Фото и анкета', 'Photos & Profile')}
+              </button>
+              <button
+                type="button"
+                data-testid="settings-tab-prefs"
+                onClick={() => {
+                  playPixelSfx('tap');
+                  setSettingsTab('prefs');
+                }}
+                className={`min-h-[38px] rounded-xl font-pixel text-xs font-bold transition-colors ${
+                  settingsTab === 'prefs'
+                    ? 'bg-[#2CE8C6] text-[#11101E] shadow-[2px_2px_0px_#11101E]'
+                    : 'text-[#5A557A] dark:text-[#B4AFD6]'
+                }`}
+              >
+                {tr('Язык и настройки', 'Language & App')}
+              </button>
+            </div>
+          </div>
+
+          <div className="px-5 py-4">
+            {settingsTab === 'prefs' ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl border-2 border-[#262144]/15 bg-white p-4 dark:border-[#3D3669] dark:bg-[#1B1930]">
+                  <div className="flex items-center gap-2 font-pixel text-xs font-bold text-[#2CE8C6]">
+                    <Globe className="h-4 w-4" />
+                    <span>{tr('Язык приложения / App Language', 'App Language / Язык')}</span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      data-testid="settings-lang-ru"
+                      onClick={() => {
+                        playPixelSfx('tap');
+                        setLang('ru');
+                      }}
+                      className={`pixel-btn h-11 rounded-xl font-pixel text-xs font-bold ${
+                        lang === 'ru'
+                          ? 'bg-[#FF3E6C] text-white'
+                          : 'bg-[#FFF6E8] text-[#1D1A33] dark:bg-[#141226] dark:text-white'
+                      }`}
+                    >
+                      🇷🇺 Русский
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="settings-lang-en"
+                      onClick={() => {
+                        playPixelSfx('tap');
+                        setLang('en');
+                      }}
+                      className={`pixel-btn h-11 rounded-xl font-pixel text-xs font-bold ${
+                        lang === 'en'
+                          ? 'bg-[#FF3E6C] text-white'
+                          : 'bg-[#FFF6E8] text-[#1D1A33] dark:bg-[#141226] dark:text-white'
+                      }`}
+                    >
+                      🇬🇧 English
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-3 rounded-2xl border-2 border-[#262144]/15 bg-white p-4 dark:border-[#3D3669] dark:bg-[#1B1930]">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold">
+                      {theme === 'dark' ? (
+                        <Moon className="h-4 w-4 text-[#A78BFA]" />
+                      ) : (
+                        <Sun className="h-4 w-4 text-[#FFD147]" />
+                      )}
+                      <span>{tr('Тема оформления', 'Color Theme')}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playPixelSfx('tap');
+                        onToggleTheme();
+                      }}
+                      className="pixel-btn h-9 rounded-xl bg-[#FFF6E8] px-3.5 font-pixel text-xs font-bold text-[#1D1A33] dark:bg-[#272446] dark:text-white"
+                    >
+                      {theme === 'dark' ? tr('Тёмная', 'Dark') : tr('Светлая', 'Light')}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 border-t border-[#262144]/10 pt-3 dark:border-[#3D3669]/60">
+                    <div className="flex items-center gap-2 text-xs font-semibold">
+                      {sfxOn ? (
+                        <Volume2 className="h-4 w-4 text-[#2CE8C6]" />
+                      ) : (
+                        <VolumeX className="h-4 w-4 text-[#FF3E6C]" />
+                      )}
+                      <span>{tr('8-bit звуки и эффекты', '8-bit Sound Effects')}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleToggleSfx}
+                      className={`pixel-btn h-9 rounded-xl px-3.5 font-pixel text-xs font-bold ${
+                        sfxOn
+                          ? 'bg-[#2CE8C6] text-[#11101E]'
+                          : 'bg-[#272446] text-white/80'
+                      }`}
+                    >
+                      {sfxOn ? tr('ВКЛ', 'ON') : tr('ВЫКЛ', 'OFF')}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-3 rounded-2xl border-2 border-[#262144]/15 bg-white p-4 dark:border-[#3D3669] dark:bg-[#1B1930]">
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="font-semibold">
+                      {tr('Показывать анкету в ленте', 'Show my card in feed')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void onSaveProfile({ isActive: !me.isActive })}
+                      className={`h-9 rounded-xl border-2 border-[#11101E] px-3.5 font-pixel text-[11px] font-bold ${
+                        me.isActive
+                          ? 'bg-[#2CE8C6] text-[#11101E]'
+                          : 'bg-[#272446] text-white/75'
+                      }`}
+                    >
+                      {me.isActive ? tr('Активна', 'Active') : tr('На паузе', 'Paused')}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 border-t border-[#262144]/10 pt-3 text-xs dark:border-[#3D3669]/60">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <EyeOff className="h-4 w-4 text-[#FFD147]" />
+                      {tr('Режим Невидимки', 'Incognito Mode')}
+                    </span>
+                    {canIncognito ? (
+                      <button
+                        type="button"
+                        onClick={() => void onSaveProfile({ isIncognito: !me.isIncognito })}
+                        className={`h-9 rounded-xl border-2 border-[#11101E] px-3.5 font-pixel text-[11px] font-bold ${
+                          me.isIncognito
+                            ? 'bg-[#FFD147] text-[#11101E]'
+                            : 'bg-white text-[#1D1A33] dark:bg-[#272446] dark:text-white'
+                        }`}
+                      >
+                        {me.isIncognito ? tr('Включён', 'Enabled') : tr('Выключен', 'Off')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onOpenSubscriptions}
+                        className="font-pixel text-xs font-bold text-[#FFD147] hover:underline"
+                      >
+                        Premium Black →
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 border-t border-[#262144]/10 pt-3 text-xs dark:border-[#3D3669]/60">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <ShieldCheck className="h-4 w-4 text-[#38BDF8]" />
+                      {tr('Верификация', 'Verification')}
+                    </span>
+                    <span className="text-[11px] text-[#5A557A] dark:text-[#B4AFD6]">
+                      {me.isVerified
+                        ? tr('Подтверждена ✅', 'Verified ✅')
+                        : tr('Верификация через селфи в @MogVibe_bot', 'Verification via selfie in @MogVibe_bot')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <form id="profile-edit-form" onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+                {/* Photo Manager (up to 3 photos) */}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <span className="font-pixel text-xs font-bold text-[#2CE8C6]">
+                      {tr('Мои фото (до 3)', 'My Photos (up to 3)')}
+                    </span>
+                    <span className="font-mono-num text-[11px] text-[#5A557A] dark:text-[#B4AFD6]">
+                      {photos.length}/3
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {photos.map((src, idx) => (
+                      <div
+                        key={idx}
+                        className="relative aspect-square overflow-hidden rounded-2xl border-2 border-[#262144]/25 bg-[#141226] dark:border-[#3D3669]"
+                      >
+                        <img src={src} alt="" className="h-full w-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() => void handleRemovePhoto(idx)}
+                          aria-label={tr('Удалить фото', 'Delete photo')}
+                          className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-lg border border-[#11101E] bg-[#FF3E6C] text-white"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                    {photos.length < 3 && (
+                      <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-[#FF3E6C]/60 bg-white/80 text-center text-[#FF3E6C] hover:bg-[#FF3E6C]/10 dark:bg-[#141226]">
+                        <Camera className="h-5 w-5" />
+                        <span className="font-pixel text-[10px] font-bold">
+                          {tr('Добавить', 'Add photo')}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => void handleAddPhoto(e)}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+                  </div>
+                  {photoErr && <p className="mt-1.5 text-xs text-[#FF3E6C]">{photoErr}</p>}
+                </div>
+
+                {/* Mood Status */}
+                <div>
+                  <label htmlFor="prof-mood" className="mb-1.5 block font-pixel text-xs font-bold text-[#FF3E6C]">
+                    {tr('Вайб-статус сегодня', "Today's Vibe Status")}
+                  </label>
+                  <input
+                    id="prof-mood"
+                    type="text"
+                    maxLength={60}
+                    value={moodStatus}
+                    onChange={(e) => setMoodStatus(e.target.value)}
+                    className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                  />
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {MOOD_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          playPixelSfx('tap');
+                          setMoodStatus(preset);
+                        }}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          moodStatus === preset
+                            ? 'border-[#FF3E6C] bg-[#FF3E6C]/15 text-[#FF3E6C]'
+                            : 'border-[#262144]/15 text-[#5A557A] dark:border-[#3D3669] dark:text-[#B4AFD6]'
+                        }`}
+                      >
+                        {getMoodLabel(preset, lang)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="prof-name" className="mb-1 block text-xs font-semibold">
+                      {tr('Имя', 'Name')}
+                    </label>
+                    <input
+                      id="prof-name"
+                      type="text"
+                      required
+                      maxLength={40}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="prof-age" className="mb-1 block text-xs font-semibold">
+                      {tr('Возраст', 'Age')}
+                    </label>
+                    <input
+                      id="prof-age"
+                      type="number"
+                      required
+                      min={16}
+                      max={99}
+                      value={age}
+                      onChange={(e) => setAge(Number(e.target.value) || 25)}
+                      className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label htmlFor="prof-birthdate" className="text-xs font-semibold">
+                        {tr('Дата рождения (Нумеролог Аркадий)', 'Birth Date (Numerologist)')}
+                      </label>
+                      <span className="font-pixel text-[11px] font-bold text-[#A78BFA]">
+                        {tr(`Число ${myLifePath}`, `Life Path ${myLifePath}`)}
+                      </span>
+                    </div>
+                    <input
+                      id="prof-birthdate"
+                      type="date"
+                      value={birthDate}
+                      onChange={(e) => setBirthDate(e.target.value)}
+                      className="font-mono-num h-11 w-full rounded-xl border-2 border-[#A78BFA]/40 bg-white px-3.5 text-sm outline-none focus:border-[#A78BFA] dark:bg-[#141226]"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="prof-city" className="mb-1 block text-xs font-semibold">
+                      {tr('Город', 'City')}
+                    </label>
+                    <input
+                      id="prof-city"
+                      type="text"
+                      required
+                      maxLength={50}
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="prof-gender" className="mb-1 block text-xs font-semibold">
+                      {tr('Пол', 'Gender')}
+                    </label>
+                    <select
+                      id="prof-gender"
+                      value={gender}
+                      onChange={(e) => setGender(e.target.value as Gender)}
+                      className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                    >
+                      <option value="m">{tr('Парень', 'Male')}</option>
+                      <option value="f">{tr('Девушка', 'Female')}</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="prof-goal" className="mb-1 block text-xs font-semibold">
+                      {tr('Цель знакомства', 'Dating Goal')}
+                    </label>
+                    <select
+                      id="prof-goal"
+                      value={goal}
+                      onChange={(e) => setGoal(e.target.value as GoalKey)}
+                      className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                    >
+                      {(Object.keys(GOALS_MAP) as GoalKey[]).map((k) => (
+                        <option key={k} value={k}>
+                          {getGoalLabel(k, GOALS_MAP[k], lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="prof-topic" className="mb-1 block text-xs font-semibold">
+                      {tr('Главная тематика', 'Main Vibe Topic')}
+                    </label>
+                    <select
+                      id="prof-topic"
+                      value={topic}
+                      onChange={(e) => setTopic(e.target.value as Exclude<TopicKey, 'all'>)}
+                      className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                    >
+                      {TOPICS.filter((t) => t.id !== 'all').map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {getTopicLabel(t.id, t.label, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="prof-height" className="mb-1 block text-xs font-semibold">
+                      {tr('Рост (см)', 'Height (cm)')}
+                    </label>
+                    <input
+                      id="prof-height"
+                      type="number"
+                      min={120}
+                      max={230}
+                      value={heightCm}
+                      onChange={(e) => setHeightCm(Number(e.target.value) || 175)}
+                      className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="prof-weight" className="mb-1 block text-xs font-semibold">
+                      {tr('Вес (кг)', 'Weight (kg)')}
+                    </label>
+                    <input
+                      id="prof-weight"
+                      type="number"
+                      min={35}
+                      max={180}
+                      value={weightKg}
+                      onChange={(e) => setWeightKg(Number(e.target.value) || 68)}
+                      className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="prof-body" className="mb-1 block text-xs font-semibold">
+                      {tr('Телосложение', 'Body Type')}
+                    </label>
+                    <select
+                      id="prof-body"
+                      value={bodyType}
+                      onChange={(e) => setBodyType(e.target.value)}
+                      className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                    >
+                      {BODY_TYPES.map((b) => (
+                        <option key={b} value={b}>
+                          {getBodyTypeLabel(b, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="prof-zodiac" className="mb-1 block text-xs font-semibold">
+                      {tr('Знак зодиака', 'Zodiac Sign')}
+                    </label>
+                    <select
+                      id="prof-zodiac"
+                      value={zodiac}
+                      onChange={(e) => setZodiac(e.target.value)}
+                      className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                    >
+                      {ZODIAC_SIGNS.map((z) => (
+                        <option key={z} value={z}>
+                          {getZodiacLabel(z, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="prof-smoking" className="mb-1 block text-xs font-semibold">
+                      {tr('Курение', 'Smoking')}
+                    </label>
+                    <select
+                      id="prof-smoking"
+                      value={smoking}
+                      onChange={(e) => setSmoking(e.target.value as SmokingHabit)}
+                      className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                    >
+                      {SMOKING_OPTIONS.map((s) => (
+                        <option key={s} value={s}>
+                          {getHabitLabel(s, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="prof-drinking" className="mb-1 block text-xs font-semibold">
+                      {tr('Алкоголь', 'Drinking')}
+                    </label>
+                    <select
+                      id="prof-drinking"
+                      value={drinking}
+                      onChange={(e) => setDrinking(e.target.value as DrinkingHabit)}
+                      className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                    >
+                      {DRINKING_OPTIONS.map((d) => (
+                        <option key={d} value={d}>
+                          {getHabitLabel(d, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="prof-occ" className="mb-1 block text-xs font-semibold">
+                    {tr('Работа или учёба', 'Work or Study')}
+                  </label>
+                  <input
+                    id="prof-occ"
+                    type="text"
+                    maxLength={70}
+                    value={occupation}
+                    onChange={(e) => setOccupation(e.target.value)}
+                    className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="prof-interests" className="mb-1 block text-xs font-semibold">
+                    {tr('Интересы (через запятую)', 'Interests (comma-separated)')}
+                  </label>
+                  <input
+                    id="prof-interests"
+                    type="text"
+                    value={interestsStr}
+                    onChange={(e) => setInterestsStr(e.target.value)}
+                    placeholder={tr('Кофе, Кино, Путешествия, Музыка', 'Coffee, Cinema, Travel, Music')}
+                    className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="prof-bio" className="mb-1 block text-xs font-semibold">
+                    {tr('О себе', 'About Me')}
+                  </label>
+                  <textarea
+                    id="prof-bio"
+                    rows={3}
+                    maxLength={320}
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    className="w-full rounded-xl border-2 border-[#262144]/20 bg-white p-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3 border-t-2 border-[#262144]/15 pt-3.5 dark:border-[#3D3669]">
+                  {savedNotice ? (
+                    <span className="inline-flex items-center gap-1 font-pixel text-xs font-bold text-[#2CE8C6]">
+                      <Check className="h-4 w-4" />
+                      {tr('Сохранено!', 'Saved!')}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-[#5A557A] dark:text-[#B4AFD6]">
+                      {tr(`Профиль заполнен на ${completeness.pct}%`, `Profile ${completeness.pct}% complete`)}
+                    </span>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="pixel-btn inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#FF3E6C] px-5 font-pixel text-xs font-bold text-white disabled:opacity-60"
+                  >
+                    <Save className="h-4 w-4" />
+                    {saving ? tr('Сохраняем...', 'Saving...') : tr('Сохранить', 'Save')}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Primary Profile Hub: 2x2 crisp mobile grid -> 4-col desktop */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
@@ -651,558 +1259,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
-      {/* SETTINGS & PROFILE EDITOR MODAL (Opened via Top-Right Gear ⚙️) */}
-      {settingsOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-[#090814]/80 backdrop-blur-sm sm:items-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="profile-settings-title"
-          data-testid="profile-settings-modal"
-        >
-          <div className="pixel-card anim-pixel-pop flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-[#FFF8EE] text-[#1D1A33] dark:bg-[#16132B] dark:text-[#F6F5FF] sm:rounded-3xl">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between gap-3 border-b-2 border-[#262144]/15 px-5 py-4 dark:border-[#3D3669]">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#11101E] bg-[#FF3E6C] text-white">
-                  <Settings className="h-5 w-5" />
-                </div>
-                <div>
-                  <h2 id="profile-settings-title" className="font-display text-lg font-bold leading-tight">
-                    {tr('Настройки и анкета', 'Settings & Profile')}
-                  </h2>
-                  <p className="text-[11px] text-[#5A557A] dark:text-[#B4AFD6]">
-                    {tr('Редактирование данных, язык, тема и приватность', 'Edit profile, language, theme & privacy')}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(false)}
-                aria-label={tr('Закрыть настройки', 'Close settings')}
-                className="pixel-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#1D1A33] dark:bg-[#272446] dark:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Clean 50/50 Modal Tabs */}
-            <div className="border-b border-[#262144]/10 px-5 py-3 dark:border-[#3D3669]/60">
-              <div className="grid grid-cols-2 gap-1.5 rounded-2xl border-2 border-[#262144]/15 bg-white/70 p-1 dark:border-[#3D3669] dark:bg-[#141226]">
-                <button
-                  type="button"
-                  data-testid="settings-tab-edit"
-                  onClick={() => {
-                    playPixelSfx('tap');
-                    setSettingsTab('edit');
-                  }}
-                  className={`min-h-[40px] rounded-xl font-pixel text-xs font-bold transition-colors ${
-                    settingsTab === 'edit'
-                      ? 'bg-[#FF3E6C] text-white shadow-[2px_2px_0px_#11101E]'
-                      : 'text-[#5A557A] dark:text-[#B4AFD6]'
-                  }`}
-                >
-                  {tr('Редактировать анкету', 'Edit Profile')}
-                </button>
-                <button
-                  type="button"
-                  data-testid="settings-tab-prefs"
-                  onClick={() => {
-                    playPixelSfx('tap');
-                    setSettingsTab('prefs');
-                  }}
-                  className={`min-h-[40px] rounded-xl font-pixel text-xs font-bold transition-colors ${
-                    settingsTab === 'prefs'
-                      ? 'bg-[#2CE8C6] text-[#11101E] shadow-[2px_2px_0px_#11101E]'
-                      : 'text-[#5A557A] dark:text-[#B4AFD6]'
-                  }`}
-                >
-                  {tr('Язык и настройки', 'Language & App')}
-                </button>
-              </div>
-            </div>
-
-            {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto px-5 py-4">
-              {settingsTab === 'prefs' ? (
-                <div className="space-y-4">
-                  {/* Language Switcher RU / EN */}
-                  <div className="rounded-2xl border-2 border-[#262144]/15 bg-white p-4 dark:border-[#3D3669] dark:bg-[#1B1930]">
-                    <div className="flex items-center gap-2 font-pixel text-xs font-bold text-[#2CE8C6]">
-                      <Globe className="h-4 w-4" />
-                      <span>{tr('Язык приложения / App Language', 'App Language / Язык')}</span>
-                    </div>
-                    <div className="mt-3 grid grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        data-testid="settings-lang-ru"
-                        onClick={() => {
-                          playPixelSfx('tap');
-                          setLang('ru');
-                        }}
-                        className={`pixel-btn h-11 rounded-xl font-pixel text-xs font-bold ${
-                          lang === 'ru'
-                            ? 'bg-[#FF3E6C] text-white'
-                            : 'bg-[#FFF6E8] text-[#1D1A33] dark:bg-[#141226] dark:text-white'
-                        }`}
-                      >
-                        🇷🇺 Русский
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="settings-lang-en"
-                        onClick={() => {
-                          playPixelSfx('tap');
-                          setLang('en');
-                        }}
-                        className={`pixel-btn h-11 rounded-xl font-pixel text-xs font-bold ${
-                          lang === 'en'
-                            ? 'bg-[#FF3E6C] text-white'
-                            : 'bg-[#FFF6E8] text-[#1D1A33] dark:bg-[#141226] dark:text-white'
-                        }`}
-                      >
-                        🇬🇧 English
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Appearance & Audio */}
-                  <div className="space-y-3 rounded-2xl border-2 border-[#262144]/15 bg-white p-4 dark:border-[#3D3669] dark:bg-[#1B1930]">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 text-xs font-semibold">
-                        {theme === 'dark' ? (
-                          <Moon className="h-4 w-4 text-[#A78BFA]" />
-                        ) : (
-                          <Sun className="h-4 w-4 text-[#FFD147]" />
-                        )}
-                        <span>{tr('Тема оформления', 'Color Theme')}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playPixelSfx('tap');
-                          onToggleTheme();
-                        }}
-                        className="pixel-btn h-9 rounded-xl bg-[#FFF6E8] px-3.5 font-pixel text-xs font-bold text-[#1D1A33] dark:bg-[#272446] dark:text-white"
-                      >
-                        {theme === 'dark' ? tr('Тёмная', 'Dark') : tr('Светлая', 'Light')}
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 border-t border-[#262144]/10 pt-3 dark:border-[#3D3669]/60">
-                      <div className="flex items-center gap-2 text-xs font-semibold">
-                        {sfxOn ? (
-                          <Volume2 className="h-4 w-4 text-[#2CE8C6]" />
-                        ) : (
-                          <VolumeX className="h-4 w-4 text-[#FF3E6C]" />
-                        )}
-                        <span>{tr('8-bit звуки и эффекты', '8-bit Sound Effects')}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleToggleSfx}
-                        className={`pixel-btn h-9 rounded-xl px-3.5 font-pixel text-xs font-bold ${
-                          sfxOn
-                            ? 'bg-[#2CE8C6] text-[#11101E]'
-                            : 'bg-[#272446] text-white/80'
-                        }`}
-                      >
-                        {sfxOn ? tr('ВКЛ', 'ON') : tr('ВЫКЛ', 'OFF')}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Privacy & Verification */}
-                  <div className="space-y-3 rounded-2xl border-2 border-[#262144]/15 bg-white p-4 dark:border-[#3D3669] dark:bg-[#1B1930]">
-                    <div className="flex items-center justify-between gap-3 text-xs">
-                      <span className="font-semibold">
-                        {tr('Показывать анкету в ленте', 'Show my card in feed')}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void onSaveProfile({ isActive: !me.isActive })}
-                        className={`h-9 rounded-xl border-2 border-[#11101E] px-3.5 font-pixel text-[11px] font-bold ${
-                          me.isActive
-                            ? 'bg-[#2CE8C6] text-[#11101E]'
-                            : 'bg-[#272446] text-white/75'
-                        }`}
-                      >
-                        {me.isActive ? tr('Активна', 'Active') : tr('На паузе', 'Paused')}
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 border-t border-[#262144]/10 pt-3 text-xs dark:border-[#3D3669]/60">
-                      <span className="inline-flex items-center gap-1.5 font-semibold">
-                        <EyeOff className="h-4 w-4 text-[#FFD147]" />
-                        {tr('Режим Невидимки', 'Incognito Mode')}
-                      </span>
-                      {canIncognito ? (
-                        <button
-                          type="button"
-                          onClick={() => void onSaveProfile({ isIncognito: !me.isIncognito })}
-                          className={`h-9 rounded-xl border-2 border-[#11101E] px-3.5 font-pixel text-[11px] font-bold ${
-                            me.isIncognito
-                              ? 'bg-[#FFD147] text-[#11101E]'
-                              : 'bg-white text-[#1D1A33] dark:bg-[#272446] dark:text-white'
-                          }`}
-                        >
-                          {me.isIncognito ? tr('Включён', 'Enabled') : tr('Выключен', 'Off')}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSettingsOpen(false);
-                            onOpenSubscriptions();
-                          }}
-                          className="font-pixel text-xs font-bold text-[#FFD147] hover:underline"
-                        >
-                          Premium Black →
-                        </button>
-                      )}
-                    </div>
-
-                    {!me.isVerified && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playPixelSfx('levelup');
-                          void onSaveProfile({ isVerified: true });
-                        }}
-                        className="pixel-btn mt-2 h-11 w-full rounded-xl bg-[#38BDF8] font-pixel text-xs font-bold text-[#11101E]"
-                      >
-                        {tr('Пройти быструю верификацию ✅', 'Complete Quick Verification ✅')}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <form id="profile-edit-form" onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-                  {/* Mood Status */}
-                  <div>
-                    <label htmlFor="prof-mood" className="mb-1.5 block font-pixel text-xs font-bold text-[#FF3E6C]">
-                      {tr('Вайб-статус сегодня', "Today's Vibe Status")}
-                    </label>
-                    <input
-                      id="prof-mood"
-                      type="text"
-                      maxLength={60}
-                      value={moodStatus}
-                      onChange={(e) => setMoodStatus(e.target.value)}
-                      className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                    />
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {MOOD_PRESETS.map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => {
-                            playPixelSfx('tap');
-                            setMoodStatus(preset);
-                          }}
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                            moodStatus === preset
-                              ? 'border-[#FF3E6C] bg-[#FF3E6C]/15 text-[#FF3E6C]'
-                              : 'border-[#262144]/15 text-[#5A557A] dark:border-[#3D3669] dark:text-[#B4AFD6]'
-                          }`}
-                        >
-                          {getMoodLabel(preset, lang)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="prof-name" className="mb-1 block text-xs font-semibold">
-                        {tr('Имя', 'Name')}
-                      </label>
-                      <input
-                        id="prof-name"
-                        type="text"
-                        required
-                        maxLength={40}
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="prof-age" className="mb-1 block text-xs font-semibold">
-                        {tr('Возраст', 'Age')}
-                      </label>
-                      <input
-                        id="prof-age"
-                        type="number"
-                        required
-                        min={16}
-                        max={99}
-                        value={age}
-                        onChange={(e) => setAge(Number(e.target.value) || 25)}
-                        className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <label htmlFor="prof-birthdate" className="text-xs font-semibold">
-                          {tr('Дата рождения (Нумеролог Аркадий)', 'Birth Date (Numerologist)')}
-                        </label>
-                        <span className="font-pixel text-[11px] font-bold text-[#A78BFA]">
-                          {tr(`Число ${myLifePath}`, `Life Path ${myLifePath}`)}
-                        </span>
-                      </div>
-                      <input
-                        id="prof-birthdate"
-                        type="date"
-                        value={birthDate}
-                        onChange={(e) => setBirthDate(e.target.value)}
-                        className="font-mono-num h-11 w-full rounded-xl border-2 border-[#A78BFA]/40 bg-white px-3.5 text-sm outline-none focus:border-[#A78BFA] dark:bg-[#141226]"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="prof-city" className="mb-1 block text-xs font-semibold">
-                        {tr('Город', 'City')}
-                      </label>
-                      <input
-                        id="prof-city"
-                        type="text"
-                        required
-                        maxLength={50}
-                        value={city}
-                        onChange={(e) => setCity(e.target.value)}
-                        className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="prof-gender" className="mb-1 block text-xs font-semibold">
-                        {tr('Пол', 'Gender')}
-                      </label>
-                      <select
-                        id="prof-gender"
-                        value={gender}
-                        onChange={(e) => setGender(e.target.value as Gender)}
-                        className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                      >
-                        <option value="m">{tr('Парень', 'Male')}</option>
-                        <option value="f">{tr('Девушка', 'Female')}</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label htmlFor="prof-goal" className="mb-1 block text-xs font-semibold">
-                        {tr('Цель знакомства', 'Dating Goal')}
-                      </label>
-                      <select
-                        id="prof-goal"
-                        value={goal}
-                        onChange={(e) => setGoal(e.target.value as GoalKey)}
-                        className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                      >
-                        {(Object.keys(GOALS_MAP) as GoalKey[]).map((k) => (
-                          <option key={k} value={k}>
-                            {getGoalLabel(k, GOALS_MAP[k], lang)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label htmlFor="prof-topic" className="mb-1 block text-xs font-semibold">
-                        {tr('Главная тематика', 'Main Vibe Topic')}
-                      </label>
-                      <select
-                        id="prof-topic"
-                        value={topic}
-                        onChange={(e) => setTopic(e.target.value as Exclude<TopicKey, 'all'>)}
-                        className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                      >
-                        {TOPICS.filter((t) => t.id !== 'all').map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {getTopicLabel(t.id, t.label, lang)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label htmlFor="prof-height" className="mb-1 block text-xs font-semibold">
-                        {tr('Рост (см)', 'Height (cm)')}
-                      </label>
-                      <input
-                        id="prof-height"
-                        type="number"
-                        min={120}
-                        max={230}
-                        value={heightCm}
-                        onChange={(e) => setHeightCm(Number(e.target.value) || 175)}
-                        className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="prof-weight" className="mb-1 block text-xs font-semibold">
-                        {tr('Вес (кг)', 'Weight (kg)')}
-                      </label>
-                      <input
-                        id="prof-weight"
-                        type="number"
-                        min={35}
-                        max={180}
-                        value={weightKg}
-                        onChange={(e) => setWeightKg(Number(e.target.value) || 68)}
-                        className="font-mono-num h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="prof-body" className="mb-1 block text-xs font-semibold">
-                        {tr('Телосложение', 'Body Type')}
-                      </label>
-                      <select
-                        id="prof-body"
-                        value={bodyType}
-                        onChange={(e) => setBodyType(e.target.value)}
-                        className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                      >
-                        {BODY_TYPES.map((b) => (
-                          <option key={b} value={b}>
-                            {getBodyTypeLabel(b, lang)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label htmlFor="prof-zodiac" className="mb-1 block text-xs font-semibold">
-                        {tr('Знак зодиака', 'Zodiac Sign')}
-                      </label>
-                      <select
-                        id="prof-zodiac"
-                        value={zodiac}
-                        onChange={(e) => setZodiac(e.target.value)}
-                        className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                      >
-                        {ZODIAC_SIGNS.map((z) => (
-                          <option key={z} value={z}>
-                            {getZodiacLabel(z, lang)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label htmlFor="prof-smoking" className="mb-1 block text-xs font-semibold">
-                        {tr('Курение', 'Smoking')}
-                      </label>
-                      <select
-                        id="prof-smoking"
-                        value={smoking}
-                        onChange={(e) => setSmoking(e.target.value as SmokingHabit)}
-                        className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                      >
-                        {SMOKING_OPTIONS.map((s) => (
-                          <option key={s} value={s}>
-                            {getHabitLabel(s, lang)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label htmlFor="prof-drinking" className="mb-1 block text-xs font-semibold">
-                        {tr('Алкоголь', 'Drinking')}
-                      </label>
-                      <select
-                        id="prof-drinking"
-                        value={drinking}
-                        onChange={(e) => setDrinking(e.target.value as DrinkingHabit)}
-                        className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                      >
-                        {DRINKING_OPTIONS.map((d) => (
-                          <option key={d} value={d}>
-                            {getHabitLabel(d, lang)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="prof-occ" className="mb-1 block text-xs font-semibold">
-                      {tr('Работа или учёба', 'Work or Study')}
-                    </label>
-                    <input
-                      id="prof-occ"
-                      type="text"
-                      maxLength={70}
-                      value={occupation}
-                      onChange={(e) => setOccupation(e.target.value)}
-                      className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="prof-interests" className="mb-1 block text-xs font-semibold">
-                      {tr('Интересы (через запятую)', 'Interests (comma-separated)')}
-                    </label>
-                    <input
-                      id="prof-interests"
-                      type="text"
-                      value={interestsStr}
-                      onChange={(e) => setInterestsStr(e.target.value)}
-                      placeholder={tr('Кофе, Кино, Путешествия, Музыка', 'Coffee, Cinema, Travel, Music')}
-                      className="h-11 w-full rounded-xl border-2 border-[#262144]/20 bg-white px-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="prof-bio" className="mb-1 block text-xs font-semibold">
-                      {tr('О себе', 'About Me')}
-                    </label>
-                    <textarea
-                      id="prof-bio"
-                      rows={3}
-                      maxLength={320}
-                      value={bio}
-                      onChange={(e) => setBio(e.target.value)}
-                      className="w-full rounded-xl border-2 border-[#262144]/20 bg-white p-3.5 text-sm outline-none focus:border-[#FF3E6C] dark:border-[#3D3669] dark:bg-[#141226]"
-                    />
-                  </div>
-                </form>
-              )}
-            </div>
-
-            {/* Sticky Modal Footer */}
-            {settingsTab === 'edit' && (
-              <div className="flex items-center justify-between gap-3 border-t-2 border-[#262144]/15 bg-[#FFF8EE] px-5 py-3.5 dark:border-[#3D3669] dark:bg-[#16132B]">
-                {savedNotice ? (
-                  <span className="inline-flex items-center gap-1 font-pixel text-xs font-bold text-[#2CE8C6]">
-                    <Check className="h-4 w-4" />
-                    {tr('Сохранено!', 'Saved!')}
-                  </span>
-                ) : (
-                  <span className="text-xs text-[#5A557A] dark:text-[#B4AFD6]">
-                    {tr(`Профиль заполнен на ${completeness.pct}%`, `Profile ${completeness.pct}% complete`)}
-                  </span>
-                )}
-                <button
-                  type="submit"
-                  form="profile-edit-form"
-                  disabled={saving}
-                  className="pixel-btn inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#FF3E6C] px-5 font-pixel text-xs font-bold text-white disabled:opacity-60"
-                >
-                  <Save className="h-4 w-4" />
-                  {saving ? tr('Сохраняем...', 'Saving...') : tr('Сохранить', 'Save')}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

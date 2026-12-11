@@ -284,4 +284,5 @@ export interface BootstrapResponse {
   leaderboard: Profile[];
   gameLeaderboard: GameLeaderboardEntry[];
   receivedGifts: GiftInboxItem[];
+  needsOnboarding?: boolean;
 }

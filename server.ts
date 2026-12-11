@@ -286,7 +286,7 @@ function initDatabase(): void {
     "ALTER TABLE users ADD COLUMN wheel_spin_date TEXT DEFAULT ''",
     'ALTER TABLE users ADD COLUMN room_msgs_today INTEGER DEFAULT 0',
     "ALTER TABLE users ADD COLUMN room_msg_date TEXT DEFAULT ''",
-    'ALTER TABLE users ADD COLUMN stars_balance INTEGER DEFAULT 50',
+    'ALTER TABLE users ADD COLUMN stars_balance INTEGER DEFAULT 0',
     'ALTER TABLE users ADD COLUMN games_won_today INTEGER DEFAULT 0',
     "ALTER TABLE users ADD COLUMN games_won_date TEXT DEFAULT ''",
     'ALTER TABLE likes ADD COLUMN is_superlike INTEGER DEFAULT 0',
@@ -323,10 +323,20 @@ function safeJsonArray(raw: unknown): string[] {
   }
 }
 
+function resolvePhotoRef(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const val = raw.trim();
+  if (!val) return '';
+  if (val.startsWith('/') || val.startsWith('http://') || val.startsWith('https://') || val.startsWith('data:image/')) {
+    return val;
+  }
+  return `/api/tg-photo/${encodeURIComponent(val)}`;
+}
+
 function rowToProfile(row: Record<string, unknown>): Profile {
   const photos = safeJsonArray(row.photos_json);
-  const fallbackPhoto = typeof row.photo_id === 'string' && row.photo_id.startsWith('/') ? [row.photo_id] : [];
-  const finalPhotos = photos.length > 0 ? photos : fallbackPhoto;
+  const fallbackUrl = resolvePhotoRef(row.photo_id);
+  const finalPhotos = photos.length > 0 ? photos : fallbackUrl ? [fallbackUrl] : [];
 
   const filters: UserFilters = {
     lookFor: ((row.look_for as LookFor) || 'all'),
@@ -382,7 +392,7 @@ function rowToProfile(row: Record<string, unknown>): Profile {
     superlikesLeft: Number(row.superlikes_left ?? 1),
     boostsLeft: Number(row.boosts_left ?? 0),
     rewindsLeft: Number(row.rewinds_left ?? 1),
-    starsBalance: Number(row.stars_balance ?? 50),
+    starsBalance: Number(row.stars_balance ?? 0),
     moodStatus: String(row.mood_status || 'Ищу кофе и прогулку'),
     cardFrame: ((row.card_frame as CardFrameId) || 'classic'),
     filters,
@@ -420,9 +430,9 @@ function resolveUserId(req: Request): number | null {
     const exists = db.prepare('SELECT 1 FROM users WHERE user_id = ?').get(tgUser.id);
     if (!exists) {
       db.prepare(
-        `INSERT INTO users (user_id, username, name, age, gender, look_for, goal, city, bio, photo_id, likes_count, subscription_tier)
-         VALUES (?, ?, ?, 24, 'm', 'all', 'love', 'Москва', '', '', 0, 'free')`
-      ).run(tgUser.id, tgUser.username || `tg_${tgUser.id}`, tgUser.first_name || 'Участник');
+        `INSERT INTO users (user_id, username, name, age, gender, look_for, goal, city, bio, photo_id, is_active, likes_count, subscription_tier, stars_balance)
+         VALUES (?, ?, ?, NULL, NULL, 'all', 'love', '', '', '', 0, 0, 'free', 0)`
+      ).run(tgUser.id, tgUser.username || `tg_${tgUser.id}`, tgUser.first_name || '');
     }
     return tgUser.id;
   }
@@ -430,8 +440,8 @@ function resolveUserId(req: Request): number | null {
     const exists = db.prepare('SELECT 1 FROM users WHERE user_id = ?').get(1);
     if (!exists) {
       db.prepare(
-        `INSERT INTO users (user_id, username, name, age, gender, look_for, goal, city, bio, photo_id, likes_count, subscription_tier)
-         VALUES (1, 'dev_user', 'Dev', 24, 'm', 'all', 'love', 'Москва', '', '', 0, 'free')`
+        `INSERT INTO users (user_id, username, name, age, gender, look_for, goal, city, bio, photo_id, is_active, likes_count, subscription_tier, stars_balance)
+         VALUES (1, 'dev_user', '', NULL, NULL, 'all', 'love', '', '', '', 0, 0, 'free', 0)`
       ).run();
     }
     return 1;
@@ -457,6 +467,11 @@ function buildBootstrap(userId: number) {
   const meRow = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as Record<string, unknown>;
   const me = rowToProfile(meRow);
   const likesUnlocked = Boolean(meRow.likes_unlocked) || canAccessFeature(me.subscriptionTier, 'see_who_liked');
+  const needsOnboarding =
+    !String(meRow.name || '').trim() ||
+    !meRow.age ||
+    !String(meRow.gender || '').trim() ||
+    !String(meRow.city || '').trim();
 
   const swipesToday = Number(
     (
@@ -658,7 +673,7 @@ function buildBootstrap(userId: number) {
 
   const receivedGifts: GiftInboxItem[] = rawGifts.map((r) => {
     const sPhotos = safeJsonArray(r.sender_photos);
-    const sAvatar = sPhotos[0] || (typeof r.sender_photo_id === 'string' && r.sender_photo_id.startsWith('/') ? r.sender_photo_id : '');
+    const sAvatar = sPhotos[0] || resolvePhotoRef(r.sender_photo_id);
     const isHidden = Boolean(r.is_hidden);
     const isUnboxed = Boolean(r.is_unboxed);
     return {
@@ -714,6 +729,7 @@ function buildBootstrap(userId: number) {
     posts,
     gameLeaderboard,
     receivedGifts,
+    needsOnboarding,
   };
 }
 
@@ -744,7 +760,37 @@ function getRoomMessages(roomKey: string): ChatMessage[] {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '4mb' }));
+
+  app.get('/api/tg-photo/:fileId', async (req: Request, res: Response) => {
+    const fileId = String(req.params.fileId || '').trim();
+    if (!BOT_TOKEN || !/^[A-Za-z0-9_-]{10,220}$/.test(fileId)) {
+      res.status(404).end();
+      return;
+    }
+    try {
+      const infoRes = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/getFile?file_id=${encodeURIComponent(fileId)}`);
+      const info = (await infoRes.json()) as { ok?: boolean; result?: { file_path?: string } };
+      const filePath = info.result?.file_path;
+      if (!info.ok || !filePath) {
+        res.status(404).end();
+        return;
+      }
+      const fileRes = await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${filePath}`);
+      if (!fileRes.ok) {
+        res.status(404).end();
+        return;
+      }
+      const buf = Buffer.from(await fileRes.arrayBuffer());
+      const ext = path.extname(filePath).toLowerCase();
+      const contentType = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(buf);
+    } catch {
+      res.status(502).end();
+    }
+  });
 
   // Serve generated assets directly in all environments
   app.use('/src/assets', express.static(path.join(process.cwd(), 'src', 'assets')));
@@ -803,7 +849,7 @@ async function startServer() {
         });
         return;
       }
-      db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?').run(
+      db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 0) - ?) WHERE user_id = ?').run(
         ANON_LIKE_STARS_COST,
         userId
       );
@@ -943,12 +989,19 @@ async function startServer() {
   app.post('/api/profile', (req: Request, res: Response) => {
     const userId = requireUserId(req, res);
     if (!userId) return;
-    const body = req.body as Partial<Profile>;
-    const me = getProfileById(userId);
-    if (!me) {
+    const body = req.body as Partial<Profile> & { completeOnboarding?: boolean };
+    const meRow = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as Record<string, unknown> | undefined;
+    const me = meRow ? rowToProfile(meRow) : null;
+    if (!me || !meRow) {
       res.status(404).json({ error: 'Профиль не найден' });
       return;
     }
+
+    const wasIncomplete =
+      !String(meRow.name || '').trim() ||
+      !meRow.age ||
+      !String(meRow.gender || '').trim() ||
+      !String(meRow.city || '').trim();
 
     const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 40) : me.name;
     const age = Number.isFinite(Number(body.age)) ? Math.max(16, Math.min(99, Number(body.age))) : me.age;
@@ -972,11 +1025,16 @@ async function startServer() {
     const goal = typeof body.goal === 'string' ? body.goal : me.goal;
     const topic = typeof body.topic === 'string' ? body.topic : me.topic;
     const gender = body.gender === 'f' || body.gender === 'm' ? body.gender : me.gender;
+    const lookFor = body.lookFor === 'm' || body.lookFor === 'f' || body.lookFor === 'all' ? body.lookFor : me.lookFor;
     const interests = Array.isArray(body.interests)
       ? body.interests.map((s) => String(s).trim()).filter(Boolean).slice(0, 8)
       : me.interests;
-    const isActive = typeof body.isActive === 'boolean' ? body.isActive : me.isActive;
-    const isVerified = typeof body.isVerified === 'boolean' ? body.isVerified : me.isVerified;
+    const isActive =
+      typeof body.isActive === 'boolean'
+        ? body.isActive
+        : body.completeOnboarding || wasIncomplete
+          ? true
+          : me.isActive;
     const isIncognito =
       typeof body.isIncognito === 'boolean' && canAccessFeature(me.subscriptionTier, 'incognito')
         ? body.isIncognito
@@ -991,18 +1049,38 @@ async function startServer() {
         ? requestedFrame.id
         : me.cardFrame;
 
+    let nextPhotosJson = String(meRow.photos_json || '[]');
+    let nextPhotoId = String(meRow.photo_id || '');
+    if (Array.isArray(body.photos)) {
+      const cleanedPhotos = body.photos
+        .filter((p): p is string => typeof p === 'string')
+        .map((p) => p.trim())
+        .filter(
+          (p) =>
+            (p.startsWith('data:image/') && p.length <= 950_000) ||
+            p.startsWith('/api/tg-photo/') ||
+            p.startsWith('/src/assets/')
+        )
+        .slice(0, 3);
+      nextPhotosJson = JSON.stringify(cleanedPhotos);
+      if (cleanedPhotos.length === 0) {
+        nextPhotoId = '';
+      }
+    }
+
     db.prepare(
       `UPDATE users SET
-        name = ?, age = ?, birth_date = ?, gender = ?, city = ?, bio = ?, goal = ?, topic = ?,
+        name = ?, age = ?, birth_date = ?, gender = ?, look_for = ?, city = ?, bio = ?, goal = ?, topic = ?,
         zodiac = ?, height = ?, height_cm = ?, weight_kg = ?, body_type = ?,
-        smoking = ?, drinking = ?, habits = ?, occupation = ?, interests_json = ?,
-        is_active = ?, is_verified = ?, is_incognito = ?, mood_status = ?, card_frame = ?, last_seen = CURRENT_TIMESTAMP
+        smoking = ?, drinking = ?, habits = ?, occupation = ?, interests_json = ?, photos_json = ?, photo_id = ?,
+        is_active = ?, is_incognito = ?, mood_status = ?, card_frame = ?, last_seen = CURRENT_TIMESTAMP
        WHERE user_id = ?`
     ).run(
       name,
       age,
       birthDate,
       gender,
+      lookFor,
       city,
       bio,
       goal,
@@ -1017,8 +1095,9 @@ async function startServer() {
       `${smoking} · ${drinking}`,
       occupation,
       JSON.stringify(interests),
+      nextPhotosJson,
+      nextPhotoId,
       isActive ? 1 : 0,
-      isVerified ? 1 : 0,
       isIncognito ? 1 : 0,
       moodStatus,
       cardFrame,
@@ -1028,83 +1107,82 @@ async function startServer() {
     res.json({ bootstrap: buildBootstrap(userId) });
   });
 
-  app.post('/api/subscribe', (req: Request, res: Response) => {
-    const userId = requireUserId(req, res);
-    if (!userId) return;
-    const { tier, cycle } = req.body as { tier?: SubscriptionTier; cycle?: BillingCycle };
-    const plan = SUBSCRIPTION_PLANS.find((p) => p.id === tier);
-    if (!plan) {
-      res.status(400).json({ error: 'Неизвестный тариф' });
-      return;
-    }
-    const billingCycle: BillingCycle = cycle === 'quarter' || cycle === 'year' ? cycle : 'month';
-    const pricing = getPlanPrice(plan, billingCycle);
-    const months = billingCycle === 'year' ? 12 : billingCycle === 'quarter' ? 3 : 1;
-
-    const activeTier = plan.id;
-    const superlikesGrant = activeTier === 'premium' ? 99 : activeTier === 'plus' ? 5 : activeTier === 'lite' ? 2 : 1;
-    const boostsGrant = activeTier === 'premium' ? 3 : activeTier === 'plus' ? 1 : 0;
-    const rewindsGrant = activeTier === 'premium' ? 99 : activeTier === 'plus' ? 10 : activeTier === 'lite' ? 3 : 1;
-    const unlockLikes = activeTier !== 'free' ? 1 : 0;
-    const starsBonus = activeTier === 'premium' ? 50 : activeTier === 'plus' ? 15 : 0;
-
-    db.prepare(
-      `UPDATE users SET
-        subscription_tier = ?,
-        subscription_until = datetime('now', ?),
-        superlikes_left = MAX(superlikes_left, ?),
-        boosts_left = boosts_left + ?,
-        rewinds_left = MAX(rewinds_left, ?),
-        likes_unlocked = MAX(COALESCE(likes_unlocked, 0), ?),
-        stars_balance = COALESCE(stars_balance, 50) + ?
-       WHERE user_id = ?`
-    ).run(activeTier, `+${months * 30} days`, superlikesGrant, boostsGrant, rewindsGrant, unlockLikes, starsBonus, userId);
-
-    const chargeId = `web_sub_${userId}_${activeTier}_${Date.now()}`;
-    db.prepare(
-      "INSERT OR IGNORE INTO payments (user_id, charge_id, payload, amount, currency) VALUES (?, ?, ?, ?, 'XTR')"
-    ).run(userId, chargeId, `sub:${activeTier}:${billingCycle}`, pricing.totalStars);
-
-    res.json({ activated: activeTier, bootstrap: buildBootstrap(userId) });
+  app.post('/api/subscribe', (_req: Request, res: Response) => {
+    res.status(402).json({ error: 'Оплата подписки выполняется через Telegram Stars', code: 'PAYMENT_REQUIRED' });
   });
 
-  app.post('/api/buy-item', (req: Request, res: Response) => {
+  app.post('/api/buy-item', (_req: Request, res: Response) => {
+    res.status(402).json({ error: 'Покупка выполняется через Telegram Stars', code: 'PAYMENT_REQUIRED' });
+  });
+
+  app.post('/api/payments/create-invoice', async (req: Request, res: Response) => {
     const userId = requireUserId(req, res);
     if (!userId) return;
-    const { itemId } = req.body as { itemId?: string };
-    const product = ONE_TIME_PRODUCTS.find((p) => p.id === itemId);
-    if (!product) {
-      res.status(400).json({ error: 'Товар не найден' });
+    if (!BOT_TOKEN) {
+      res.status(503).json({ error: 'Оплата Telegram Stars недоступна: не настроен BOT_TOKEN' });
+      return;
+    }
+    const { kind, id, cycle } = req.body as {
+      kind?: 'sub' | 'item';
+      id?: string;
+      cycle?: BillingCycle;
+    };
+
+    let title = '';
+    let description = '';
+    let amount = 0;
+    let payload = '';
+
+    if (kind === 'sub') {
+      const plan = SUBSCRIPTION_PLANS.find((p) => p.id === id);
+      if (!plan || plan.id === 'free') {
+        res.status(400).json({ error: 'Выбери платный тариф' });
+        return;
+      }
+      const billingCycle: BillingCycle = cycle === 'quarter' || cycle === 'year' ? cycle : 'month';
+      const pricing = getPlanPrice(plan, billingCycle);
+      const cycleLabel = billingCycle === 'year' ? '12 мес.' : billingCycle === 'quarter' ? '3 мес.' : '30 дн.';
+      title = `MogVibe ${plan.name} (${cycleLabel})`;
+      description = plan.tagline;
+      amount = pricing.totalStars;
+      payload = `stars:sub:${plan.id}:${billingCycle}`;
+    } else if (kind === 'item') {
+      const product = ONE_TIME_PRODUCTS.find((p) => p.id === id);
+      if (!product) {
+        res.status(400).json({ error: 'Товар не найден' });
+        return;
+      }
+      title = product.name;
+      description = product.description;
+      amount = product.stars;
+      payload = `stars:item:${product.id}`;
+    } else {
+      res.status(400).json({ error: 'Некорректный тип покупки' });
       return;
     }
 
-    if (itemId === 'boost_24h') {
-      db.prepare("UPDATE users SET boost_until = datetime('now', '+24 hours'), likes_count = likes_count + 5 WHERE user_id = ?").run(
-        userId
-      );
-    } else if (itemId === 'superlikes_5') {
-      db.prepare('UPDATE users SET superlikes_left = COALESCE(superlikes_left, 0) + 5 WHERE user_id = ?').run(userId);
-    } else if (itemId === 'unlock_likes') {
-      db.prepare('UPDATE users SET likes_unlocked = 1 WHERE user_id = ?').run(userId);
-    } else if (itemId === 'direct_pass_1') {
-      db.prepare('UPDATE users SET stars_balance = COALESCE(stars_balance, 50) + ? WHERE user_id = ?').run(
-        DIRECT_CHAT_STARS_COST,
-        userId
-      );
-    } else if (itemId === 'stars_50') {
-      db.prepare('UPDATE users SET stars_balance = COALESCE(stars_balance, 50) + 50 WHERE user_id = ?').run(userId);
-    } else if (itemId === 'stars_150') {
-      db.prepare('UPDATE users SET stars_balance = COALESCE(stars_balance, 50) + 180 WHERE user_id = ?').run(userId);
-    } else if (itemId === 'stars_500') {
-      db.prepare('UPDATE users SET stars_balance = COALESCE(stars_balance, 50) + 650 WHERE user_id = ?').run(userId);
+    try {
+      const tgRes = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/createInvoiceLink`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: title.slice(0, 32),
+          description: description.slice(0, 255),
+          payload,
+          provider_token: '',
+          currency: 'XTR',
+          prices: [{ label: title.slice(0, 32), amount }],
+        }),
+      });
+      const tgJson = (await tgRes.json()) as { ok?: boolean; result?: string; description?: string };
+      if (!tgRes.ok || !tgJson.ok || !tgJson.result) {
+        res.status(502).json({ error: tgJson.description || 'Не удалось создать счёт Telegram Stars' });
+        return;
+      }
+      res.json({ invoiceUrl: tgJson.result, payload });
+    } catch {
+      res.status(502).json({ error: 'Ошибка соединения с Telegram API' });
     }
-
-    const chargeId = `web_item_${userId}_${itemId}_${Date.now()}`;
-    db.prepare(
-      "INSERT OR IGNORE INTO payments (user_id, charge_id, payload, amount, currency) VALUES (?, ?, ?, ?, 'XTR')"
-    ).run(userId, chargeId, `stars:${itemId}`, product.stars);
-
-    res.json({ purchased: itemId, bootstrap: buildBootstrap(userId) });
   });
 
   // ── Premium Direct Chat WITHOUT Mutual Like (Free for Premium Black, or 25 ⭐ Pass) ──
@@ -1152,7 +1230,7 @@ async function startServer() {
         return;
       }
       usedStars = DIRECT_CHAT_STARS_COST;
-      db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?').run(
+      db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 0) - ?) WHERE user_id = ?').run(
         DIRECT_CHAT_STARS_COST,
         userId
       );
@@ -1244,7 +1322,7 @@ async function startServer() {
       });
       return;
     }
-    db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?').run(
+    db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 0) - ?) WHERE user_id = ?').run(
       GAME_REVIVE_STARS_COST,
       userId
     );
@@ -1865,7 +1943,7 @@ async function startServer() {
         });
         return;
       }
-      db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?').run(
+      db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 0) - ?) WHERE user_id = ?').run(
         ANON_LIKE_STARS_COST,
         userId
       );
@@ -1987,7 +2065,7 @@ async function startServer() {
       `UPDATE users SET
         bonus_swipes = COALESCE(bonus_swipes, 0) + ?,
         likes_count = COALESCE(likes_count, 0) + ?,
-        stars_balance = COALESCE(stars_balance, 50) + ?,
+        stars_balance = COALESCE(stars_balance, 0) + ?,
         games_won_today = ?,
         games_won_date = ?
        WHERE user_id = ?`
@@ -2057,7 +2135,7 @@ async function startServer() {
     }
 
     if (starsCost > 0) {
-      db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 50) - ?) WHERE user_id = ?').run(
+      db.prepare('UPDATE users SET stars_balance = MAX(0, COALESCE(stars_balance, 0) - ?) WHERE user_id = ?').run(
         starsCost,
         userId
       );

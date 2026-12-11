@@ -20,6 +20,7 @@ interface TelegramWebApp {
     selectionChanged: () => void;
   };
   openTelegramLink?: (url: string) => void;
+  openInvoice?: (url: string, callback?: (status: 'paid' | 'cancelled' | 'failed' | 'pending') => void) => void;
 }
 
 declare global {
@@ -53,6 +54,27 @@ export function initTelegramWebApp(): {
     };
   }
   return { isTelegram: false, initData: '', tgUser: null };
+}
+
+export function openTelegramInvoice(
+  url: string
+): Promise<'paid' | 'cancelled' | 'failed' | 'pending'> {
+  return new Promise((resolve) => {
+    const wa = typeof window !== 'undefined' ? window.Telegram?.WebApp : undefined;
+    if (wa?.openInvoice) {
+      wa.openInvoice(url, (status) => {
+        resolve(status);
+      });
+    } else if (wa?.openTelegramLink) {
+      wa.openTelegramLink(url);
+      resolve('pending');
+    } else if (typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      resolve('pending');
+    } else {
+      resolve('failed');
+    }
+  });
 }
 
 export function triggerHaptic(kind: 'light' | 'medium' | 'success' | 'selection'): void {
