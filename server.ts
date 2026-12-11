@@ -404,7 +404,7 @@ function verifyTelegramInitData(initData: string): { id: number; first_name?: st
   try {
     const params = new URLSearchParams(initData);
     const hash = params.get('hash');
-    if (!hash) return null;
+    if (!hash || !/^[0-9a-f]{64}$/i.test(hash)) return null;
     params.delete('hash');
     const dataCheckString = Array.from(params.entries())
       .sort(([a], [b]) => a.localeCompare(b))
@@ -412,7 +412,7 @@ function verifyTelegramInitData(initData: string): { id: number; first_name?: st
       .join('\n');
     const secretKey = crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
     const expectedHash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
-    if (expectedHash !== hash) return null;
+    if (!crypto.timingSafeEqual(Buffer.from(expectedHash, 'hex'), Buffer.from(hash, 'hex'))) return null;
     const userJson = params.get('user');
     if (!userJson) return null;
     const parsed = JSON.parse(userJson);
@@ -463,8 +463,39 @@ function getProfileById(userId: number): Profile | null {
   return row ? rowToProfile(row) : null;
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function notifyTelegramUser(targetId: number, textHtml: string): void {
+  if (!BOT_TOKEN || targetId <= 10000) return;
+  fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: targetId,
+      text: textHtml,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+    }),
+  }).catch(() => {});
+}
+
 function buildBootstrap(userId: number) {
   const meRow = db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as Record<string, unknown>;
+  if (
+    meRow.subscription_until &&
+    meRow.subscription_tier &&
+    meRow.subscription_tier !== 'free' &&
+    new Date(String(meRow.subscription_until)).getTime() <= Date.now()
+  ) {
+    db.prepare("UPDATE users SET subscription_tier = 'free', subscription_until = NULL WHERE user_id = ?").run(userId);
+    meRow.subscription_tier = 'free';
+    meRow.subscription_until = null;
+  }
   const me = rowToProfile(meRow);
   const likesUnlocked = Boolean(meRow.likes_unlocked) || canAccessFeature(me.subscriptionTier, 'see_who_liked');
   const needsOnboarding =
@@ -844,7 +875,7 @@ async function startServer() {
     if (isAnonymous) {
       if (me.starsBalance < ANON_LIKE_STARS_COST) {
         res.status(402).json({
-          error: `Нужно ${ANON_LIKE_STARS_COST} ⭐ для анонимного лайка — пополни Stars в Тарифах!`,
+          error: `Нужно ${ANON_LIKE_STARS_COST} 💎 для анонимного лайка — пополни Бриллианты в Тарифах!`,
           code: 'NO_STARS',
         });
         return;
@@ -895,6 +926,14 @@ async function startServer() {
       }
     }
 
+    if (matched) {
+      notifyTelegramUser(targetId, '⚡ <b>Взаимный вайб!</b> У тебя новый мэтч в MogVibe.');
+    } else if (isSuperlike) {
+      notifyTelegramUser(targetId, '⭐ <b>Тебе прилетел Суперлайк!</b> Открой «Кто лайкнул» в MogVibe.');
+    } else if (isAnonymous) {
+      notifyTelegramUser(targetId, '🎭 <b>Тебе пришёл Анонимный лайк за 10 💎!</b> Открой «Кто лайкнул» в MogVibe.');
+    }
+
     const matchedProfile = matched ? getProfileById(targetId) : null;
     res.json({
       matched,
@@ -927,6 +966,22 @@ async function startServer() {
       db.prepare('UPDATE users SET rewinds_left = MAX(0, rewinds_left - 1) WHERE user_id = ?').run(userId);
     }
     res.json({ restoredId: lastSkip.to_id, bootstrap: buildBootstrap(userId) });
+  });
+
+  app.post('/api/report', (req: Request, res: Response) => {
+    const userId = requireUserId(req, res);
+    if (!userId) return;
+    const targetId = Number(req.body?.targetId || 0);
+    if (!targetId || targetId === userId) {
+      res.status(400).json({ error: 'Некорректный ID анкеты' });
+      return;
+    }
+    db.prepare('INSERT OR IGNORE INTO reports (from_id, to_id) VALUES (?, ?)').run(userId, targetId);
+    db.prepare(
+      `INSERT INTO likes (from_id, to_id, is_like) VALUES (?, ?, 0)
+       ON CONFLICT(from_id, to_id) DO UPDATE SET is_like = 0, created_at = CURRENT_TIMESTAMP`
+    ).run(userId, targetId);
+    res.json({ reported: true, bootstrap: buildBootstrap(userId) });
   });
 
   app.post('/api/filters', (req: Request, res: Response) => {
@@ -1224,7 +1279,7 @@ async function startServer() {
     if (!hasUnlimitedDirect) {
       if (me.starsBalance < DIRECT_CHAT_STARS_COST) {
         res.status(402).json({
-          error: `Прямой чат без мэтча доступен в Premium Black или за ${DIRECT_CHAT_STARS_COST} ⭐`,
+          error: `Прямой чат без мэтча доступен в Premium Black или за ${DIRECT_CHAT_STARS_COST} 💎`,
           code: 'DIRECT_CHAT_PREMIUM_REQUIRED',
         });
         return;
@@ -1269,6 +1324,12 @@ async function startServer() {
         initialMessage
       );
     }
+
+    const preview = initialMessage ? `\n<blockquote>${escapeHtml(initialMessage)}</blockquote>` : '';
+    notifyTelegramUser(
+      targetId,
+      `⚡ <b>${escapeHtml(me.name)} открыл(а) с тобой прямой чат в MogVibe!</b>${preview}`
+    );
 
     res.json({
       match: { matchId: Number(insertRes.lastInsertRowid), partnerId: targetId },
@@ -1317,7 +1378,7 @@ async function startServer() {
     }
     if (me.starsBalance < GAME_REVIVE_STARS_COST) {
       res.status(402).json({
-        error: `Нужно ${GAME_REVIVE_STARS_COST} ⭐ для второй жизни — пополни Stars в Тарифах!`,
+        error: `Нужно ${GAME_REVIVE_STARS_COST} 💎 для второй жизни — пополни Бриллианты в Тарифах!`,
         code: 'NO_STARS',
       });
       return;
@@ -1359,6 +1420,7 @@ async function startServer() {
       db.prepare("INSERT OR IGNORE INTO matches (user1_id, user2_id, source) VALUES (?, ?, 'swipe')").run(u1, u2);
       db.prepare('UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?').run(fromId);
       matched = true;
+      notifyTelegramUser(fromId, '⚡ <b>Взаимный вайб!</b> У тебя новый мэтч в MogVibe.');
     }
 
     res.json({
@@ -1395,6 +1457,9 @@ async function startServer() {
     );
 
 
+
+    const sender = getProfileById(userId);
+    notifyTelegramUser(partnerId, `💬 <b>${escapeHtml(sender?.name || 'Мэтч')}:</b> ${escapeHtml(text)}`);
 
     res.json({ messages: getRoomMessages(roomKey), bootstrap: buildBootstrap(userId) });
   });
@@ -1938,7 +2003,7 @@ async function startServer() {
       }
       if (me.starsBalance < ANON_LIKE_STARS_COST) {
         res.status(402).json({
-          error: `Нужно ${ANON_LIKE_STARS_COST} ⭐ для анонимного лайка — пополни Stars в Тарифах!`,
+          error: `Нужно ${ANON_LIKE_STARS_COST} 💎 для анонимного лайка — пополни Бриллианты в Тарифах!`,
           code: 'NO_STARS',
         });
         return;
@@ -1960,7 +2025,7 @@ async function startServer() {
         db.prepare(
           `INSERT INTO likes (from_id, to_id, is_like, message, is_anonymous) VALUES (?, ?, 1, ?, 1)
            ON CONFLICT(from_id, to_id) DO UPDATE SET is_like = 1, is_anonymous = 1, created_at = CURRENT_TIMESTAMP`
-        ).run(userId, authorId, 'Анонимный лайк твоему посту (10 ⭐)');
+        ).run(userId, authorId, 'Анонимный лайк твоему посту (10 💎)');
       }
     } else {
       const existing = db
@@ -1990,6 +2055,14 @@ async function startServer() {
             matchedProfile = getProfileById(authorId);
           }
         }
+      }
+    }
+
+    if (authorId !== userId) {
+      if (anonymous) {
+        notifyTelegramUser(authorId, '🎭 <b>Твоему посту поставили Анонимный лайк за 10 💎!</b> Загляни в «Кто лайкнул».');
+      } else if (matched) {
+        notifyTelegramUser(authorId, '⚡ <b>Взаимный вайб по посту!</b> У тебя новый мэтч в MogVibe.');
       }
     }
 
@@ -2128,7 +2201,7 @@ async function startServer() {
 
     if (starsCost > 0 && me.starsBalance < starsCost) {
       res.status(402).json({
-        error: `Недостаточно Stars (нужно ${starsCost} ⭐, у тебя ${me.starsBalance} ⭐) — пополни баланс в Тарифах!`,
+        error: `Недостаточно Бриллиантов (нужно ${starsCost} 💎, у тебя ${me.starsBalance} 💎) — пополни баланс в Тарифах!`,
         code: 'NO_STARS',
       });
       return;

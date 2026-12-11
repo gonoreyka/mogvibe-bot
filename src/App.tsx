@@ -172,7 +172,7 @@ export function App() {
       if (res.matched && res.matchedProfile) {
         setMatchedProfile(res.matchedProfile);
       } else if (action === 'anon_like') {
-        showToast(tr('Анонимный лайк отправлен за 10 ⭐!', 'Anonymous like sent for 10 ⭐!'));
+        showToast(tr('Анонимный лайк отправлен за 10 💎!', 'Anonymous like sent for 10 💎!'));
       } else if (action === 'superlike') {
         showToast(tr('Суперлайк отправлен!', 'Superlike sent!'));
       } else if (message) {
@@ -199,8 +199,8 @@ export function App() {
       if (res.usedStars > 0) {
         showToast(
           tr(
-            `Прямой чат с ${target.name} открыт за ${res.usedStars} ⭐!`,
-            `Direct chat with ${target.name} opened for ${res.usedStars} ⭐!`
+            `Прямой чат с ${target.name} открыт за ${res.usedStars} 💎!`,
+            `Direct chat with ${target.name} opened for ${res.usedStars} 💎!`
           )
         );
       } else {
@@ -216,8 +216,8 @@ export function App() {
       if (err.code === 'DIRECT_CHAT_PREMIUM_REQUIRED') {
         showToast(
           tr(
-            'Прямой чат без мэтча доступен в Premium Black или за 25 ⭐!',
-            'Direct Chat without a match requires Premium Black or 25 ⭐!'
+            'Прямой чат без мэтча доступен в Premium Black или за 25 💎!',
+            'Direct Chat without a match requires Premium Black or 25 💎!'
           )
         );
         setTab('plans');
@@ -252,14 +252,14 @@ export function App() {
       const res = await reviveArcadeGame();
       setData(res.bootstrap);
       showToast(
-        tr('Вторая жизнь активирована (-10 ⭐)! Продолжай комбо!', 'Second Chance active (-10 ⭐)! Keep going!')
+        tr('Вторая жизнь активирована (-10 💎)! Продолжай комбо!', 'Second Chance active (-10 💎)! Keep going!')
       );
       return true;
     } catch (e) {
       const err = e as Error & { code?: string };
       showToast(
         err.code === 'NO_STARS'
-          ? tr('Нужно 10 ⭐ для Второй жизни — пополни баланс!', 'Need 10 ⭐ for Second Chance — top up Stars!')
+          ? tr('Нужно 10 💎 для Второй жизни — пополни баланс!', 'Need 10 💎 for Second Chance — top up Diamonds!')
           : err.message
       );
       if (err.code === 'NO_STARS') {
@@ -291,7 +291,7 @@ export function App() {
       if (res.matched && res.matchedProfile) {
         setMatchedProfile(res.matchedProfile);
       } else if (anonymous) {
-        showToast(tr('Анонимный лайк посту отправлен за 10 ⭐!', 'Anonymous post like sent for 10 ⭐!'));
+        showToast(tr('Анонимный лайк посту отправлен за 10 💎!', 'Anonymous post like sent for 10 💎!'));
       }
     } catch (e) {
       const err = e as Error & { code?: string };
@@ -348,7 +348,7 @@ export function App() {
             : tr('Telegram-подарок отправлен через бота получателю! 🎁', 'Telegram gift relayed to recipient via Bot! 🎁')
         );
       } else if (payload.isHidden) {
-        showToast(tr('Тайный сюрприз-бокс отправлен (-10 ⭐)!', 'Secret mystery box sent (-10 ⭐)!'));
+        showToast(tr('Тайный сюрприз-бокс отправлен (-10 💎)!', 'Secret mystery box sent (-10 💎)!'));
       } else {
         showToast(tr('Пиксель-подарок отправлен!', 'Pixel gift sent!'));
       }

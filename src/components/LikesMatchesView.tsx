@@ -543,7 +543,7 @@ export const LikesMatchesView: React.FC<LikesMatchesViewProps> = ({
                         {item.isAnonymous ? (
                           <span className="inline-flex items-center gap-1 rounded-lg border-2 border-[#11101E] bg-[#A78BFA] px-2.5 py-1 font-pixel text-[11px] font-bold text-[#11101E]">
                             <PixelMask className="h-3.5 w-3.5" />
-                            {tr('Анонимно · 10 ⭐', 'Anon · 10 ⭐')}
+                            {tr('Анонимно · 10 💎', 'Anon · 10 💎')}
                           </span>
                         ) : item.isSuperlike ? (
                           <span className="inline-flex items-center gap-1 rounded-lg border-2 border-[#11101E] bg-[#38BDF8] px-2.5 py-1 font-pixel text-[11px] font-bold text-[#11101E]">
@@ -961,7 +961,7 @@ export const LikesMatchesView: React.FC<LikesMatchesViewProps> = ({
                                     {isSealedBox
                                       ? tr('Нажми, чтобы распаковать', 'Tap to unbox')
                                       : tgGift
-                                        ? `⭐ ${tgGift.stars} Stars · +${tgGift.likesBoost} ♥`
+                                        ? `💎 ${tgGift.stars} · +${tgGift.likesBoost} ♥`
                                         : pixelGift
                                           ? `+${pixelGift.likesBoost} ♥ · ${locPix?.tagline}`
                                           : msg.text}
@@ -1042,8 +1042,8 @@ export const LikesMatchesView: React.FC<LikesMatchesViewProps> = ({
                         </button>
                       </div>
 
-                      <span className="font-mono-num shrink-0 text-[11px] font-bold text-[#FFD147]">
-                        {starsBalance} ⭐
+                      <span className="font-mono-num shrink-0 text-[11px] font-bold text-[#38BDF8]">
+                        {starsBalance} 💎
                       </span>
                       <button
                         type="button"
@@ -1072,7 +1072,7 @@ export const LikesMatchesView: React.FC<LikesMatchesViewProps> = ({
                       >
                         <PixelMask className="h-3.5 w-3.5" />
                         <span>
-                          {tr('Скрытый сюрприз', 'Secret Surprise')} (+{HIDDEN_GIFT_STARS_COST} ⭐)
+                          {tr('Скрытый сюрприз', 'Secret Surprise')} (+{HIDDEN_GIFT_STARS_COST} 💎)
                         </span>
                       </button>
                       <input
@@ -1135,8 +1135,8 @@ export const LikesMatchesView: React.FC<LikesMatchesViewProps> = ({
                               <span className="mt-1 w-full truncate font-pixel text-[11px] font-bold">
                                 {getLocalizedTgGiftName(tgGift.id, tgGift.name, lang)}
                               </span>
-                              <span className="font-mono-num text-[10px] font-bold text-[#FFD147]">
-                                {totalStars} ⭐ · +{tgGift.likesBoost} ♥
+                              <span className="font-mono-num text-[10px] font-bold text-[#38BDF8]">
+                                {totalStars} 💎 · +{tgGift.likesBoost} ♥
                               </span>
                             </button>
                           );

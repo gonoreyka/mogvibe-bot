@@ -943,8 +943,8 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                         <Zap className="h-4 w-4" />
                         <span>
                           {tr(
-                            `Вторая жизнь (+3 ❤) · ${GAME_REVIVE_STARS_COST} ⭐`,
-                            `Second Chance (+3 ❤) · ${GAME_REVIVE_STARS_COST} ⭐`
+                            `Вторая жизнь (+3 ❤) · ${GAME_REVIVE_STARS_COST} 💎`,
+                            `Second Chance (+3 ❤) · ${GAME_REVIVE_STARS_COST} 💎`
                           )}
                         </span>
                       </button>
@@ -1050,8 +1050,8 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                         <Zap className="h-4 w-4" />
                         <span>
                           {tr(
-                            `Продолжить (+3 ❤) · ${GAME_REVIVE_STARS_COST} ⭐`,
-                            `Revive (+3 ❤) · ${GAME_REVIVE_STARS_COST} ⭐`
+                            `Продолжить (+3 ❤) · ${GAME_REVIVE_STARS_COST} 💎`,
+                            `Revive (+3 ❤) · ${GAME_REVIVE_STARS_COST} 💎`
                           )}
                         </span>
                       </button>
@@ -1106,8 +1106,8 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                       className="pixel-btn h-11 rounded-xl bg-gradient-to-r from-[#FF3E6C] to-[#FFD147] font-pixel text-xs font-bold text-[#11101E]"
                     >
                       {tr(
-                        `Вторая жизнь (+5 ❤) · ${GAME_REVIVE_STARS_COST} ⭐`,
-                        `Revive (+5 ❤) · ${GAME_REVIVE_STARS_COST} ⭐`
+                        `Вторая жизнь (+5 ❤) · ${GAME_REVIVE_STARS_COST} 💎`,
+                        `Revive (+5 ❤) · ${GAME_REVIVE_STARS_COST} 💎`
                       )}
                     </button>
                     <button

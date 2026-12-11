@@ -1270,7 +1270,7 @@ def send_anon_like_with_stars(from_id: int, to_id: int, message: str | None = No
                 is_anonymous = 1,
                 created_at = CURRENT_TIMESTAMP
             """,
-            (from_id, to_id, message or "Анонимный лайк (10 ⭐)"),
+            (from_id, to_id, message or "Анонимный лайк (10 💎)"),
         )
         conn.execute("UPDATE users SET likes_count = COALESCE(likes_count, 0) + 1 WHERE user_id = ?", (to_id,))
         mutual = conn.execute(
@@ -1354,7 +1354,7 @@ def like_post(user_id: int, post_id: str, anonymous: bool = False) -> dict:
                 conn.execute(
                     """
                     INSERT INTO likes (from_id, to_id, is_like, message, is_anonymous)
-                    VALUES (?, ?, 1, 'Анонимный лайк посту (10 ⭐)', 1)
+                    VALUES (?, ?, 1, 'Анонимный лайк посту (10 💎)', 1)
                     ON CONFLICT(from_id, to_id) DO UPDATE SET is_like = 1, is_anonymous = 1
                     """,
                     (user_id, author_id),
@@ -1433,7 +1433,7 @@ def claim_mini_game_reward(
             """,
             (swipes, likes, stars, used + 1, today, user_id),
         )
-        label = f"+{swipes} свайпов · +{likes} ♥ к рангу" + (f" · +{stars} ⭐" if stars else "")
+        label = f"+{swipes} свайпов · +{likes} ♥ к рангу" + (f" · +{stars} 💎" if stars else "")
         return {"awarded": True, "left": max(0, 2 - used), "is_new_record": is_new_record, "label": label}
 
 

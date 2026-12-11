@@ -308,3 +308,13 @@ export function unboxGift(giftRecordId: string): Promise<{
     method: 'POST',
   });
 }
+
+export function reportUser(targetId: number): Promise<{
+  reported: boolean;
+  bootstrap: ExtendedBootstrapResponse;
+}> {
+  return apiFetch('/api/report', {
+    method: 'POST',
+    body: JSON.stringify({ targetId }),
+  });
+}

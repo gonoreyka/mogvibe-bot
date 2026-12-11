@@ -907,10 +907,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
             <div className="min-w-0">
               <div className="truncate font-display text-xs font-bold leading-tight sm:text-sm">
-                {tr('Тарифы и Stars', 'Plans & Stars')}
+                {tr('Тарифы и 💎', 'Plans & 💎')}
               </div>
               <div className="mt-0.5 truncate text-[11px] text-white/90">
-                {TIER_SHORT[me.subscriptionTier]} · {me.starsBalance} ⭐
+                {TIER_SHORT[me.subscriptionTier]} · {me.starsBalance} 💎
               </div>
             </div>
           </div>
@@ -1111,8 +1111,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </h2>
                   <p className="mt-1 text-xs text-white/75">
                     {tr(
-                      'Плюс ×5 показов в Топе Лайков, +50 ⭐ каждый месяц, режим Невидимки и все VIP-подарки.',
-                      'Plus ×5 boost in Top Likes, +50 ⭐ monthly bonus, Incognito mode & all VIP gifts.'
+                      'Плюс ×5 показов в Топе Лайков, +50 💎 каждый месяц, режим Невидимки и все VIP-подарки.',
+                      'Plus ×5 boost in Top Likes, +50 💎 monthly bonus, Incognito mode & all VIP gifts.'
                     )}
                   </p>
                 </div>

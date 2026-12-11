@@ -85,10 +85,10 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
         ) : (
           <div />
         )}
-        <div className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#FFD147]/50 bg-[#141226] px-3.5 py-2 font-mono-num text-xs font-bold text-[#FFD147]">
-          <PixelStar className="h-4 w-4" />
+        <div className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#38BDF8]/50 bg-[#141226] px-3.5 py-2 font-mono-num text-xs font-bold text-[#38BDF8]">
+          <span>💎</span>
           <span>
-            {tr('Баланс', 'Balance')}: {starsBalance} ⭐
+            {tr('Баланс', 'Balance')}: {starsBalance} 💎
           </span>
         </div>
       </div>
@@ -100,8 +100,8 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
             <PixelCrown className="h-4 w-4" />
             <span>
               {tr(
-                'Тарифы & Магазин Telegram Stars ⭐',
-                'Plans & Telegram Stars Store ⭐'
+                'Тарифы & Магазин (оплата ⭐ Telegram Stars)',
+                'Plans & Store (Pay with ⭐ Telegram Stars)'
               )}
             </span>
           </div>
@@ -113,8 +113,8 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
           </div>
           <p className="mt-1.5 text-sm text-[#5A557A] dark:text-[#B4AFD6]">
             {tr(
-              'Premium Black открывает Прямой чат БЕЗ ответного лайка ⚡, показ ×5 в Топе Лайков и +50 ⭐ каждый месяц.',
-              'Premium Black unlocks unlimited Direct Chats WITHOUT a mutual match ⚡, ×5 Top Likes boost, and +50 ⭐ monthly.'
+              'Premium Black открывает Прямой чат БЕЗ ответного лайка ⚡, показ ×5 в Топе Лайков и +50 💎 каждый месяц.',
+              'Premium Black unlocks unlimited Direct Chats WITHOUT a mutual match ⚡, ×5 Top Likes boost, and +50 💎 monthly.'
             )}
           </p>
         </div>
@@ -271,18 +271,18 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
                     ? tr('Оплата...', 'Opening...')
                     : plan.monthlyRub === 0
                       ? tr('Базовый тариф', 'Base Plan')
-                      : tr(`Оплатить ${pricing.stars} ⭐`, `Pay ${pricing.stars} ⭐`)}
+                      : tr(`Оплатить ${pricing.totalStars} ⭐`, `Pay ${pricing.totalStars} ⭐`)}
               </button>
             </article>
           );
         })}
       </div>
 
-      {/* High-Converting Boosts, Direct Pass & Stars Packs */}
+      {/* High-Converting Boosts, Direct Pass & Diamonds Packs */}
       <section className="space-y-4">
         <div>
           <h2 className="font-display text-xl font-bold">
-            {tr('Разовые бусты, Прямой чат и Пакеты Stars ⭐', 'Boosts, Direct Chat Pass & Stars Packs ⭐')}
+            {tr('Разовые бусты, Прямой чат и Пакеты 💎', 'Boosts, Direct Chat Pass & Diamonds Packs 💎')}
           </h2>
           <p className="mt-1 text-xs text-[#5A557A] dark:text-[#B4AFD6]">
             {tr(

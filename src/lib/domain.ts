@@ -43,17 +43,17 @@ export const TELEGRAM_STAR_GIFTS: TelegramGiftItem[] = [
     stars: 15,
     likesBoost: 4,
     accent: '#FFD147',
-    tagline: 'Официальный Star-подарок через Telegram-бота',
+    tagline: 'Telegram-подарок через бота за 15 💎',
     tgGiftCode: '5170145012310081615',
   },
   {
     id: 'tg_rose',
-    name: 'Роза Telegram Stars',
+    name: 'Роза Telegram TG',
     emoji: '🌹',
     stars: 25,
     likesBoost: 6,
     accent: '#FF3E6C',
-    tagline: 'Бот перешлёт подарок получателю в личку TG',
+    tagline: 'Бот перешлёт подарок получателю в личку TG (25 💎)',
     tgGiftCode: '5170250947678437525',
   },
   {
@@ -63,7 +63,7 @@ export const TELEGRAM_STAR_GIFTS: TelegramGiftItem[] = [
     stars: 50,
     likesBoost: 12,
     accent: '#2CE8C6',
-    tagline: 'Яркий сюрприз-бокс + пересылка через бота',
+    tagline: 'Яркий сюрприз-бокс + пересылка через бота (50 💎)',
     tgGiftCode: '5170144170496491616',
   },
   {
@@ -73,7 +73,7 @@ export const TELEGRAM_STAR_GIFTS: TelegramGiftItem[] = [
     stars: 100,
     likesBoost: 25,
     accent: '#38BDF8',
-    tagline: 'Элитный Telegram-подарок + мега-салют +25 к рангу',
+    tagline: 'Элитный Telegram-подарок + мега-салют +25 к рангу (100 💎)',
     tgGiftCode: '5170521118301225164',
   },
 ];
@@ -179,23 +179,23 @@ export function getMiniGameRewardForScore(
 ): { won: boolean; swipes: number; likes: number; stars: number; label: string } {
   if (gameId === 'coop_duel') {
     if (score >= 60) {
-      return { won: true, swipes: 10, likes: 6, stars: 4, label: '+10 свайпов, +6 к рангу и +4 ⭐' };
+      return { won: true, swipes: 10, likes: 6, stars: 4, label: '+10 свайпов, +6 к рангу и +4 💎' };
     }
     return { won: false, swipes: 0, likes: 0, stars: 0, label: 'Набери 60+ комбо-очков в дуэли!' };
   }
   if (gameId === 'heart_catcher') {
     if (score >= 40) {
-      return { won: true, swipes: 8, likes: 4, stars: 2, label: '+8 свайпов, +4 к рангу и +2 ⭐' };
+      return { won: true, swipes: 8, likes: 4, stars: 2, label: '+8 свайпов, +4 к рангу и +2 💎' };
     }
     return { won: false, swipes: 0, likes: 0, stars: 0, label: 'Набери 40+ очков для награды' };
   }
   if (gameId === 'vibe_memory') {
     if (score >= 1) {
-      return { won: true, swipes: 6, likes: 3, stars: 3, label: '+6 свайпов, +3 к рангу и +3 ⭐' };
+      return { won: true, swipes: 6, likes: 3, stars: 3, label: '+6 свайпов, +3 к рангу и +3 💎' };
     }
     return { won: false, swipes: 0, likes: 0, stars: 0, label: 'Найди все 6 пар для награды' };
   }
-  return { won: true, swipes: 5, likes: 5, stars: 2, label: '+5 свайпов, +5 к рангу и +2 ⭐' };
+  return { won: true, swipes: 5, likes: 5, stars: 2, label: '+5 свайпов, +5 к рангу и +2 💎' };
 }
 
 export const GOALS_MAP: Record<GoalKey, string> = {
@@ -376,7 +376,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
       'Всё из Plus без ограничений + показ ×5 в топе',
       'Режим Невидимки и безлимитные суперлайки',
       '5 круток Колеса Вайба + 3 буста 24ч/неделю',
-      'VIP-подарки Алмаз и Золотой Дракон + +50 ⭐/мес',
+      'VIP-подарки Алмаз и Золотой Дракон + +50 💎/мес',
       'Золотая рамка «Корона Legend» и 3D-матрица Аркадия',
     ],
   },
@@ -392,7 +392,7 @@ export const TIER_COMPARISON_ROWS: {
   plus: string;
   premium: string;
 }[] = [
-  { feature: 'Прямой чат без мэтча', free: '25 ⭐ за чат', lite: '25 ⭐ за чат', plus: '25 ⭐ / скидка', premium: 'Безлимит ⚡' },
+  { feature: 'Прямой чат без мэтча', free: '25 💎 за чат', lite: '25 💎 за чат', plus: '25 💎 / скидка', premium: 'Безлимит ⚡' },
   { feature: 'Свайпы в день', free: '30', lite: '100', plus: 'Безлимит', premium: 'Безлимит ×5' },
   { feature: 'Кто лайкнул меня', free: 'Скрыто', lite: 'Открыто', plus: 'Открыто', premium: 'Открыто + топ' },
   { feature: 'Телепорт города', free: 'Радиус (км)', lite: '+ Любой город', plus: '+ Любой город', premium: '+ Любой город' },
@@ -436,23 +436,23 @@ export const ONE_TIME_PRODUCTS: OneTimeProduct[] = [
   },
   {
     id: 'stars_50',
-    name: 'Пак +50 Telegram Stars ⭐',
-    description: 'На 5 анонимных лайков, ревайвы в играх (10 ⭐) или тайные сюрприз-боксы',
+    name: 'Пак +50 Бриллиантов 💎',
+    description: 'На 5 анонимных лайков (10 💎), ревайвы в играх (10 💎) или тайные сюрприз-боксы',
     rub: 99,
     stars: 50,
   },
   {
     id: 'stars_150',
-    name: 'Пак +180 Stars (+20%) ⭐',
-    description: '150 ⭐ + 30 ⭐ в подарок — лучший выбор для подарков, прямых чатов и рекордов',
+    name: 'Пак +180 💎 (+20%)',
+    description: '150 💎 + 30 💎 в подарок — лучший выбор для подарков, прямых чатов и рекордов',
     rub: 249,
     stars: 150,
     badge: 'ВЫГОДА +20%',
   },
   {
     id: 'stars_500',
-    name: 'VIP Пак +650 Stars (+30%)',
-    description: '500 ⭐ + 150 ⭐ бонусом — хватит на дорогие Telegram-подарки и десятки прямых чатов',
+    name: 'VIP Пак +650 💎 (+30%)',
+    description: '500 💎 + 150 💎 бонусом — хватит на Telegram-подарки и десятки прямых чатов',
     rub: 749,
     stars: 500,
     badge: 'VIP +30%',

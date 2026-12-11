@@ -282,7 +282,7 @@ const PLAN_EN: Record<
       'Priority ×5 in Feed & Top Most-Liked',
       'Incognito mode + 3-axis compatibility breakdown',
       'Gold Legend frame + all exclusive 2D gifts',
-      '5 Daily Wheel spins + +50 ⭐ monthly bonus',
+      '5 Daily Wheel spins + +50 💎 monthly bonus',
     ],
   },
 };
@@ -317,16 +317,16 @@ const ONE_TIME_EN: Record<OneTimeProduct['id'], { name: string; description: str
     description: 'Unblur every incoming admirer right now without a subscription',
   },
   stars_50: {
-    name: '+50 Telegram Stars ⭐',
-    description: 'For Anonymous Likes (10 ⭐), Game Revives (10 ⭐) & Secret Gifts',
+    name: '+50 Diamonds 💎',
+    description: 'For Anonymous Likes (10 💎), Game Revives (10 💎) & Secret Gifts',
   },
   stars_150: {
-    name: '+180 Stars Pack (+20%)',
-    description: 'Best seller: 150 ⭐ + 30 ⭐ bonus for gifts, direct chats & revives',
+    name: '+180 Diamonds (+20%)',
+    description: 'Best seller: 150 💎 + 30 💎 bonus for gifts, direct chats & revives',
   },
   stars_500: {
-    name: '+650 VIP Stars (+30%)',
-    description: 'Whale pack: send Telegram Star gifts, direct chats & revives nonstop',
+    name: '+650 VIP Diamonds (+30%)',
+    description: 'Whale pack: send Telegram gifts, direct chats & revives nonstop',
   },
 };
 
@@ -366,8 +366,8 @@ export function getLocalizedPixelGift(id: string, ruName: string, ruTagline: str
 const COMPARISON_EN: Record<string, { feature: string; free: string; lite: string; plus: string; premium: string }> = {
   'Прямой чат без мэтча': {
     feature: 'Direct Chat (no match)',
-    free: '25 ⭐ pass',
-    lite: '25 ⭐ pass',
+    free: '25 💎 pass',
+    lite: '25 💎 pass',
     plus: '2 / week',
     premium: 'Unlimited ⚡',
   },

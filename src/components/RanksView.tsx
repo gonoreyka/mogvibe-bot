@@ -187,14 +187,14 @@ export const RanksView: React.FC<RanksViewProps> = ({
                       title={
                         hasFreeDirect
                           ? tr('Написать сразу (Premium)', 'Direct Message (Premium)')
-                          : tr(`Написать сразу (${DIRECT_CHAT_STARS_COST} ⭐ или VIP)`, `Direct Chat (${DIRECT_CHAT_STARS_COST} ⭐ or VIP)`)
+                          : tr(`Написать сразу (${DIRECT_CHAT_STARS_COST} 💎 или VIP)`, `Direct Chat (${DIRECT_CHAT_STARS_COST} 💎 or VIP)`)
                       }
                       aria-label={tr(`Прямой чат с ${person.name}`, `Direct chat with ${person.name}`)}
                       className="pixel-btn inline-flex h-10 items-center gap-1 rounded-xl bg-gradient-to-r from-[#FFD147] to-[#FFA726] px-2.5 font-pixel text-[11px] font-bold text-[#11101E] sm:px-3 whitespace-nowrap"
                     >
                       <Zap className="h-3.5 w-3.5 shrink-0" />
                       <span className="hidden sm:inline">
-                        {hasFreeDirect ? tr('Написать', 'Chat') : `${DIRECT_CHAT_STARS_COST} ⭐`}
+                        {hasFreeDirect ? tr('Написать', 'Chat') : `${DIRECT_CHAT_STARS_COST} 💎`}
                       </span>
                     </button>
                   </div>
@@ -254,7 +254,7 @@ export const RanksView: React.FC<RanksViewProps> = ({
             </div>
             <ul className="mt-2 space-y-1.5 text-xs text-[#423D5E] dark:text-[#D5D1EC]">
               <li>• {tr('Буст 24ч даёт ×5 просмотров и +5 лайков сразу', '24h Boost gives ×5 views & +5 likes instantly')}</li>
-              <li>• {tr('Посты в ленте собирают лайки и анонимные звёзды', 'Posts collect likes & anonymous Stars')}</li>
+              <li>• {tr('Посты в ленте собирают лайки и анонимные 💎', 'Posts collect likes & anonymous 💎')}</li>
               <li>• {tr('Подарки в чатах добавляют +1…+15 ♥ к рангу', 'Gifts in chats boost your rank by +1…+15 ♥')}</li>
             </ul>
             <button

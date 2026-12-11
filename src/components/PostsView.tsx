@@ -109,7 +109,7 @@ export const PostsView: React.FC<PostsViewProps> = ({
         anonymous ? 'superlike' : 'like',
         rect.left + rect.width / 2,
         rect.top,
-        anonymous ? '🎭 -10 ⭐' : '+1 ♥'
+        anonymous ? '🎭 -10 💎' : '+1 ♥'
       );
     } finally {
       setBusyPostKey(null);
@@ -128,8 +128,8 @@ export const PostsView: React.FC<PostsViewProps> = ({
             </h1>
             <p className="mt-0.5 text-xs text-[#5A557A] dark:text-[#B4AFD6] sm:text-sm">
               {tr(
-                'Делись вайбом, лови взаимные лайки или шпионящие анонимки за 10 ⭐',
-                'Share your mood, catch mutual likes, or send secret anon likes for 10 ⭐'
+                'Делись вайбом, лови взаимные лайки или шпионящие анонимки за 10 💎',
+                'Share your mood, catch mutual likes, or send secret anon likes for 10 💎'
               )}
             </p>
           </div>
@@ -145,7 +145,7 @@ export const PostsView: React.FC<PostsViewProps> = ({
             className="pixel-btn inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#FFF6E8] px-3 font-mono-num text-xs font-bold text-[#1D1A33] dark:bg-[#23203D] dark:text-[#FFD147]"
           >
             <PixelStar className="h-4 w-4 text-[#FFD147]" />
-            <span>{me.starsBalance} ⭐</span>
+            <span>{me.starsBalance} 💎</span>
           </button>
 
           <button
@@ -392,7 +392,7 @@ export const PostsView: React.FC<PostsViewProps> = ({
                       <span>
                         {post.anonLikedByMe
                           ? tr(`Тайный (${post.anonLikesCount})`, `Anon sent (${post.anonLikesCount})`)
-                          : tr(`Анонимно · ${ANON_LIKE_STARS_COST} ⭐`, `Anon · ${ANON_LIKE_STARS_COST} ⭐`)}
+                          : tr(`Анонимно · ${ANON_LIKE_STARS_COST} 💎`, `Anon · ${ANON_LIKE_STARS_COST} 💎`)}
                       </span>
                       {!post.anonLikedByMe && post.anonLikesCount > 0 && (
                         <span className="font-mono-num text-[11px] text-white/75">

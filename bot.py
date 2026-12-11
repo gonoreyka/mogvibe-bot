@@ -81,7 +81,7 @@ STARS_PRODUCTS = {
     "boost": ("Буст анкеты (24ч)", "Твоя анкета будет показываться первой", 25),
     "superlikes": ("Пак 5 Суперлайков", "Выделяет твой лайк в топе уведомлений", 35),
     "likes": ("Кто меня лайкнул", "Показать всех, кто поставил тебе лайк", 15),
-    "stars_50": ("Пак +50 Telegram Stars", "Хватит на 5 анонимных лайков (10 ⭐ каждый)", 50),
+    "stars_50": ("Пак +50 Бриллиантов 💎", "Хватит на 5 анонимных лайков (10 💎 каждый)", 50),
 }
 
 ICEBREAKERS = [
@@ -236,7 +236,7 @@ def _profile_keyboard(user: dict | None = None) -> InlineKeyboardMarkup:
     rows.extend(
         [
             [
-                InlineKeyboardButton(text=f"⚡ Тарифы и Stars ({stars_bal} ⭐)", callback_data="open_plans"),
+                InlineKeyboardButton(text=f"⚡ Тарифы и 💎 ({stars_bal} 💎)", callback_data="open_plans"),
             ],
             [
                 InlineKeyboardButton(text="✏️ Редактировать", callback_data="edit_menu"),
@@ -729,7 +729,7 @@ async def show_candidate(target_msg: Message, user_id: int, cand=None) -> None:
                 InlineKeyboardButton(text="👎", callback_data=f"swipe:skip:{cand['user_id']}"),
             ],
             [
-                InlineKeyboardButton(text="🎭 Анонимный лайк · 10 ⭐", callback_data=f"anonlike:{cand['user_id']}"),
+                InlineKeyboardButton(text="🎭 Анонимный лайк · 10 💎", callback_data=f"anonlike:{cand['user_id']}"),
             ],
             [
                 InlineKeyboardButton(text="↩️ Назад", callback_data="undo_skip"),
@@ -1802,7 +1802,7 @@ async def on_payment(message: Message) -> None:
             db.activate_subscription(uid, tier, days=days)
             if bonus_stars > 0:
                 db.add_stars_balance(uid, bonus_stars)
-            bonus_note = f" и начислено <b>+{bonus_stars} ⭐</b>" if bonus_stars > 0 else ""
+            bonus_note = f" и начислено <b>+{bonus_stars} 💎</b>" if bonus_stars > 0 else ""
             await message.answer(f"⚡ <b>Тариф {tier.upper()} активирован на {days} дн.!</b>{bonus_note}")
             return
 
@@ -1810,7 +1810,7 @@ async def on_payment(message: Message) -> None:
         item_id = payload.split(":", 2)[2]
         if item_id == "direct_pass_1":
             bal = db.add_stars_balance(uid, 25)
-            await message.answer(f"⚡ <b>+25 ⭐ для Прямого чата зачислено!</b> Баланс: <b>{bal} ⭐</b>.")
+            await message.answer(f"⚡ <b>+25 💎 для Прямого чата зачислено!</b> Баланс: <b>{bal} 💎</b>.")
         elif item_id == "boost_24h":
             db.activate_boost(uid, hours=24)
             await message.answer("🚀 <b>Буст активирован на 24 часа!</b> Твоя анкета в топе.")
@@ -1822,13 +1822,13 @@ async def on_payment(message: Message) -> None:
             await message.answer("💌 <b>Входящие лайки открыты!</b>")
         elif item_id == "stars_50":
             bal = db.add_stars_balance(uid, 50)
-            await message.answer(f"⭐ <b>+50 Stars зачислено!</b> Баланс: <b>{bal} ⭐</b>.")
+            await message.answer(f"💎 <b>+50 Бриллиантов зачислено!</b> Баланс: <b>{bal} 💎</b>.")
         elif item_id == "stars_150":
             bal = db.add_stars_balance(uid, 180)
-            await message.answer(f"⭐ <b>+180 Stars (+20% бонус) зачислено!</b> Баланс: <b>{bal} ⭐</b>.")
+            await message.answer(f"💎 <b>+180 Бриллиантов (+20% бонус) зачислено!</b> Баланс: <b>{bal} 💎</b>.")
         elif item_id == "stars_500":
             bal = db.add_stars_balance(uid, 650)
-            await message.answer(f"👑 <b>+650 VIP Stars (+30% бонус) зачислено!</b> Баланс: <b>{bal} ⭐</b>.")
+            await message.answer(f"👑 <b>+650 VIP Бриллиантов (+30% бонус) зачислено!</b> Баланс: <b>{bal} 💎</b>.")
         return
 
     if payload == "stars:sub_lite":
@@ -1851,7 +1851,7 @@ async def on_payment(message: Message) -> None:
         await _send_incoming_likes_cards(message, uid)
     elif payload == "stars:stars_50":
         bal = db.add_stars_balance(uid, 50)
-        await message.answer(f"⭐ <b>+50 Telegram Stars зачислено!</b> Твой баланс: <b>{bal} ⭐</b> (хватит на 5 анонимных лайков).")
+        await message.answer(f"💎 <b>+50 Бриллиантов зачислено!</b> Твой баланс: <b>{bal} 💎</b> (хватит на 5 анонимных лайков).")
 
 
 # ── Matches, Match Chat & Pixel Gifts ────────────────────────────────────────
@@ -1905,7 +1905,7 @@ async def cb_gifts_menu(cb: CallbackQuery) -> None:
     rows.append(
         [
             InlineKeyboardButton(
-                text="🎁 Telegram-подарки ⭐ (бот перешлёт)",
+                text="🎁 Telegram-подарки 💎 (бот перешлёт)",
                 callback_data=f"tggifts_menu:{partner_id}:0",
             )
         ]
@@ -1913,7 +1913,7 @@ async def cb_gifts_menu(cb: CallbackQuery) -> None:
     rows.append(
         [
             InlineKeyboardButton(
-                text="🕶 Тайный Telegram-сюрприз (+10 ⭐)",
+                text="🕶 Тайный Telegram-сюрприз (+10 💎)",
                 callback_data=f"tggifts_menu:{partner_id}:1",
             )
         ]
@@ -1921,7 +1921,7 @@ async def cb_gifts_menu(cb: CallbackQuery) -> None:
     rows.append([InlineKeyboardButton(text="⚡ Открыть все подарки", callback_data="open_plans")])
     await cb.message.answer(
         "🎁 <b>Подарки и пересылка из Telegram</b>\n"
-        "Выбери 2D пиксель-подарок или настоящий Telegram-подарок за Stars — бот моментально перешлёт его получателю (обычно или анонимно в сюрприз-боксе):",
+        "Выбери 2D пиксель-подарок или настоящий Telegram-подарок за Бриллианты 💎 — бот моментально перешлёт его получателю (обычно или анонимно в сюрприз-боксе):",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await cb.answer()
@@ -1942,15 +1942,15 @@ async def cb_tggifts_menu(cb: CallbackQuery) -> None:
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=f"{g['emoji']} {g['label']} · {total} ⭐ (+{g['likes_boost']} ♥)",
+                    text=f"{g['emoji']} {g['label']} · {total} 💎 (+{g['likes_boost']} ♥)",
                     callback_data=f"tggift_send:{partner_id}:{g['id']}:{1 if is_hidden else 0}",
                 )
             ]
         )
     rows.append([InlineKeyboardButton(text="‹ Назад к подаркам", callback_data=f"gifts_menu:{partner_id}")])
-    mode_txt = "🕶 <b>Тайный режим</b> (отправитель скрыт в коробке до распаковки, +10 ⭐)" if is_hidden else "🎁 <b>Прямая пересылка через бота</b>"
+    mode_txt = "🕶 <b>Тайный режим</b> (отправитель скрыт в коробке до распаковки, +10 💎)" if is_hidden else "🎁 <b>Прямая пересылка через бота</b>"
     await cb.message.answer(
-        f"🎁 <b>Telegram-подарки за Stars</b> · Баланс: <b>{bal} ⭐</b>\n{mode_txt}",
+        f"🎁 <b>Telegram-подарки 💎</b> · Баланс: <b>{bal} 💎</b>\n{mode_txt}",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await cb.answer()
@@ -1983,7 +1983,7 @@ async def cb_tggift_send(cb: CallbackQuery) -> None:
         is_tg_relay=True,
     )
     if not res["ok"]:
-        await cb.answer(f"Нужно {total_stars} ⭐ (у тебя {res['balance']} ⭐)", show_alert=True)
+        await cb.answer(f"Нужно {total_stars} 💎 (у тебя {res['balance']} 💎)", show_alert=True)
         await _send_plans_menu(cb.message, uid)
         return
 
@@ -2013,10 +2013,10 @@ async def cb_tggift_send(cb: CallbackQuery) -> None:
             f"Твой ранг вырос на <b>+{gift['likes_boost']} ♥</b>.",
         )
 
-    await cb.answer(f"Отправлено! Осталось {res['balance']} ⭐")
+    await cb.answer(f"Отправлено! Осталось {res['balance']} 💎")
     await cb.message.answer(
         f"✅ <b>Telegram-подарок {gift_label} передан боту и доставлен получателю!</b>\n"
-        f"Списано: <b>{total_stars} ⭐</b> · Остаток: <b>{res['balance']} ⭐</b>."
+        f"Списано: <b>{total_stars} 💎</b> · Остаток: <b>{res['balance']} 💎</b>."
     )
 
 
@@ -2713,23 +2713,23 @@ async def cb_anon_like_card(cb: CallbackQuery) -> None:
     uid = cb.from_user.id
     res = db.send_anon_like_with_stars(uid, target_id)
     if not res["ok"]:
-        await cb.answer(f"Нужно 10 ⭐ (у тебя {res['balance']} ⭐)", show_alert=True)
+        await cb.answer(f"Нужно 10 💎 (у тебя {res['balance']} 💎)", show_alert=True)
         await _send_plans_menu(cb.message, uid)
         return
     try:
         await cb.message.edit_reply_markup(reply_markup=None)
     except TelegramBadRequest:
         pass
-    await cb.answer(f"🎭 Анонимный лайк отправлен! Осталось {res['balance']} ⭐")
+    await cb.answer(f"🎭 Анонимный лайк отправлен! Осталось {res['balance']} 💎")
     await utils.safe_send_message(
         cb.bot,
         target_id,
-        "🎭 <b>Тебе пришёл Анонимный лайк за 10 ⭐!</b>\nКто-то тайно оценил твою анкету — загляни в «💌 Кто лайкнул».",
+        "🎭 <b>Тебе пришёл Анонимный лайк за 10 💎!</b>\nКто-то тайно оценил твою анкету — загляни в «💌 Кто лайкнул».",
     )
     if res["matched"]:
         await _notify_match(cb.bot, cb.message, uid, target_id)
     else:
-        await cb.message.answer(f"🎭 <b>Анонимный лайк отправлен за 10 ⭐!</b> Остаток: <b>{res['balance']} ⭐</b>.")
+        await cb.message.answer(f"🎭 <b>Анонимный лайк отправлен за 10 💎!</b> Остаток: <b>{res['balance']} 💎</b>.")
     await show_candidate(cb.message, uid)
 
 
@@ -2740,7 +2740,7 @@ async def _send_posts_feed(target_msg: Message, uid: int) -> None:
     posts = db.get_recent_posts(limit=6)
     bal = db.get_stars_balance(uid)
     lines = [
-        f"<b>📝 Лента постов MogVibe</b> · Баланс: <b>{bal} ⭐</b>",
+        f"<b>📝 Лента постов MogVibe</b> · Баланс: <b>{bal} 💎</b>",
         "────────────",
     ]
     rows: list[list[InlineKeyboardButton]] = [
@@ -2760,7 +2760,7 @@ async def _send_posts_feed(target_msg: Message, uid: int) -> None:
                 rows.append(
                     [
                         InlineKeyboardButton(text=f"❤️ #{idx}", callback_data=f"post_like:{p['id']}"),
-                        InlineKeyboardButton(text=f"🎭 Аноним 10⭐ #{idx}", callback_data=f"post_anon:{p['id']}"),
+                        InlineKeyboardButton(text=f"🎭 Аноним 10💎 #{idx}", callback_data=f"post_anon:{p['id']}"),
                     ]
                 )
     rows.append(
@@ -2829,17 +2829,17 @@ async def cb_post_anon_like(cb: CallbackQuery) -> None:
     res = db.like_post(uid, post_id, anonymous=True)
     if not res["ok"]:
         if res.get("error") == "no_stars":
-            await cb.answer(f"Нужно 10 ⭐ (у тебя {res.get('balance', 0)} ⭐)", show_alert=True)
+            await cb.answer(f"Нужно 10 💎 (у тебя {res.get('balance', 0)} 💎)", show_alert=True)
             await _send_plans_menu(cb.message, uid)
         else:
             await cb.answer("Ты уже отправил(а) анонимный лайк этому посту!", show_alert=True)
         return
-    await cb.answer(f"🎭 Анонимный лайк отправлен (-10 ⭐)! Осталось {res['balance']} ⭐")
+    await cb.answer(f"🎭 Анонимный лайк отправлен (-10 💎)! Осталось {res['balance']} 💎")
     if res.get("author_id") and int(res["author_id"]) != uid:
         await utils.safe_send_message(
             cb.bot,
             int(res["author_id"]),
-            "🎭 <b>Твоему посту поставили Анонимный лайк за 10 ⭐!</b> Загляни в «💌 Кто лайкнул».",
+            "🎭 <b>Твоему посту поставили Анонимный лайк за 10 💎!</b> Загляни в «💌 Кто лайкнул».",
         )
     await _send_posts_feed(cb.message, uid)
 
@@ -2861,7 +2861,7 @@ async def _send_games_hub(target_msg: Message, uid: int) -> None:
         "<b>🎮 Пиксельные Мини-игры и Топ MogVibe</b>\n"
         "────────────\n"
         "Играй соло или в <b>совместной «Дуэли Пар»</b> и попадай в <b>Топ чемпионов 🏆</b>!\n"
-        "До <b>3 наград в день</b>: бонусные свайпы, +лайки к рангу и бесплатные Telegram Stars ⭐.",
+        "До <b>3 наград в день</b>: бонусные свайпы, +лайки к рангу и бесплатные Бриллианты 💎.",
         reply_markup=kb,
     )
 

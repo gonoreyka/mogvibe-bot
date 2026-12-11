@@ -143,7 +143,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     const rect = cardRef.current?.getBoundingClientRect();
     const fxX = rect ? rect.left + rect.width * 0.5 : window.innerWidth * 0.5;
     const fxY = rect ? rect.top + rect.height * 0.45 : window.innerHeight * 0.45;
-    emitPixelBurst(fxAction, fxX, fxY, action === 'anon_like' ? '🎭 -10 ⭐' : undefined);
+    emitPixelBurst(fxAction, fxX, fxY, action === 'anon_like' ? '🎭 -10 💎' : undefined);
 
     setExitDir(action === 'skip' ? 'left' : action === 'superlike' || action === 'anon_like' ? 'up' : 'right');
     await new Promise((r) => setTimeout(r, 175));
@@ -782,8 +782,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     <PixelMask className="h-4 w-4 shrink-0 text-[#A78BFA]" />
                     <span className="truncate">{tr('Анонимно', 'Anon Like')}</span>
                   </span>
-                  <span className="font-mono-num shrink-0 rounded-lg bg-[#FFD147] px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#11101E]">
-                    {ANON_LIKE_STARS_COST} ⭐
+                  <span className="font-mono-num shrink-0 rounded-lg bg-[#38BDF8] px-1.5 py-0.5 text-[10.5px] font-extrabold text-[#11101E]">
+                    {ANON_LIKE_STARS_COST} 💎
                   </span>
                 </button>
 
@@ -798,8 +798,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     <Zap className="h-3.5 w-3.5 shrink-0 text-[#FFD147]" />
                     <span className="truncate">{tr('Написать сразу', 'Direct Chat')}</span>
                   </span>
-                  <span className="font-mono-num shrink-0 rounded-lg bg-black/35 px-1.5 py-0.5 text-[10px] font-extrabold text-[#FFD147]">
-                    {hasDirectUnlimited ? 'VIP' : `${DIRECT_CHAT_STARS_COST} ⭐`}
+                  <span className="font-mono-num shrink-0 rounded-lg bg-black/35 px-1.5 py-0.5 text-[10px] font-extrabold text-[#38BDF8]">
+                    {hasDirectUnlimited ? 'VIP' : `${DIRECT_CHAT_STARS_COST} 💎`}
                   </span>
                 </button>
               </div>
