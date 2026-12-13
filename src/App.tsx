@@ -110,6 +110,7 @@ export function App() {
     setLoading(true);
     setError(null);
     try {
+      setApiInitData(initTelegramWebApp().initData);
       const res = await fetchBootstrap();
       setData(res);
     } catch (e) {
@@ -129,10 +130,6 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const tg = initTelegramWebApp();
-    if (tg.initData) {
-      setApiInitData(tg.initData);
-    }
     void loadBootstrap();
   }, [loadBootstrap]);
 
