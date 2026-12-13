@@ -40,20 +40,21 @@ export function initTelegramWebApp(): {
     return { isTelegram: false, initData: '', tgUser: null };
   }
   const wa = window.Telegram?.WebApp;
-  if (wa && wa.initData) {
+  // Telegram includes the signed payload in the launch fragment even if the SDK is unavailable.
+  const initData = wa?.initData || new URLSearchParams(window.location.hash.slice(1)).get('tgWebAppData') || '';
+  if (wa && initData) {
     try {
       wa.ready();
       wa.expand();
     } catch {
       // Ignore outside Telegram client
     }
-    return {
-      isTelegram: true,
-      initData: wa.initData,
-      tgUser: wa.initDataUnsafe?.user ?? null,
-    };
   }
-  return { isTelegram: false, initData: '', tgUser: null };
+  return {
+    isTelegram: Boolean(initData),
+    initData,
+    tgUser: wa?.initData ? wa.initDataUnsafe?.user ?? null : null,
+  };
 }
 
 export function openTelegramInvoice(
